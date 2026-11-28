@@ -7,6 +7,7 @@ import android.hardware.display.DisplayManager;
 import android.hardware.display.VirtualDisplay;
 import android.hardware.display.VirtualDisplayConfig;
 import android.hardware.input.InputManager;
+import android.media.AudioManager;
 import android.view.InputDevice;
 import android.os.Parcel;
 import android.os.RemoteException;
@@ -64,6 +65,7 @@ public final class PrivilegedDisplayService extends IDisplayService.Stub {
     private WindowManager imeWindowManager;
     private int imePolicyDisplayId = -1;
     private int previousDisplayImePolicy = -1;
+    private AudioManager shellAudioManager;
     public PrivilegedDisplayService(Context context) {
         useShellIdentity();
         baseContext = context;
@@ -1589,6 +1591,39 @@ public final class PrivilegedDisplayService extends IDisplayService.Stub {
     @Override public void setPrimaryDensity(int dpi) {
         if (dpi != 0 && (dpi < 72 || dpi > 10000)) throw new IllegalArgumentException("Invalid density");
         run(new String[]{"/system/bin/wm", "density", dpi == 0 ? "reset" : Integer.toString(dpi), "-d", "0"});
+    }
+
+    private synchronized AudioManager getShellAudioManager() throws ReflectiveOperationException {
+        if (shellAudioManager != null) return shellAudioManager;
+        if (baseContext == null) {
+            throw new IllegalStateException("Shizuku UserService did not provide a Context");
+        }
+        Constructor<AudioManager> constructor = AudioManager.class.getDeclaredConstructor(Context.class);
+        constructor.setAccessible(true);
+        shellAudioManager = constructor.newInstance(createShellContext());
+        return shellAudioManager;
+    }
+
+    @Override
+    public boolean setStreamVolume(int streamType, int index, int flags) {
+        try {
+            AudioManager audio = getShellAudioManager();
+            int max = audio.getStreamMaxVolume(streamType);
+            int clamped = Math.max(0, Math.min(max, index));
+            audio.setStreamVolume(streamType, clamped, flags);
+            if (audio.getStreamVolume(streamType) == clamped) return true;
+        } catch (ReflectiveOperationException | RuntimeException e) {
+            Log.w("BoxScreenService", "shell AudioManager setStreamVolume failed", e);
+        }
+        try {
+            run(new String[]{"/system/bin/cmd", "media_session", "volume",
+                    "--stream", Integer.toString(streamType),
+                    "--set", Integer.toString(Math.max(0, index))});
+            return true;
+        } catch (RuntimeException e) {
+            Log.w("BoxScreenService", "cmd media_session volume fallback failed", e);
+            return false;
+        }
     }
 
     private static String run(String[] args) {

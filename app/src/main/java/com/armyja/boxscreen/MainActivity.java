@@ -2562,6 +2562,12 @@ public final class MainActivity extends Activity {
             }
         }
 
+        private boolean isDraggingQuickUiControl() {
+            return panelPointerDown && (panelPressedControl == PANEL_VOLUME_SLIDER
+                    || panelPressedControl == PANEL_DPI_SLIDER
+                    || (panelAppDrag != null && panelAppDrag.fromStatusBar));
+        }
+
         private final Runnable revealStatusBar = () -> {
             if (forwarding && pointerY <= statusBarRevealZone()) {
                 statusBarVisible = true;
@@ -2570,7 +2576,7 @@ public final class MainActivity extends Activity {
             }
         };
         private final Runnable hideStatusBar = () -> {
-            if (panelPointerDown && panelAppDrag != null && panelAppDrag.fromStatusBar) return;
+            if (isDraggingQuickUiControl()) return;
             if (pointerOutside || (pointerY > statusBarHeight()
                     && (!quickPanelVisible || pointerY > statusBarHeight() + quickPanelHeight()))) {
                 statusBarVisible = false;
@@ -3061,7 +3067,7 @@ public final class MainActivity extends Activity {
 
         private void updateStatusBarDwell() {
             if (!forwarding) return;
-            if (panelPointerDown && panelAppDrag != null && panelAppDrag.fromStatusBar) {
+            if (isDraggingQuickUiControl()) {
                 handler.removeCallbacks(revealStatusBar);
                 handler.removeCallbacks(hideStatusBar);
                 return;
@@ -3150,9 +3156,11 @@ public final class MainActivity extends Activity {
                 return true;
             }
             if (action == MotionEvent.ACTION_UP) {
-                boolean wasStatusBarAppDrag = panelAppDrag != null && panelAppDrag.fromStatusBar;
+                boolean wasQuickUiDrag = isDraggingQuickUiControl();
                 boolean appDropped = performPanelAppDrop(x, y);
-                if (panelPressedControl == PANEL_DPI_SLIDER) {
+                if (panelPressedControl == PANEL_VOLUME_SLIDER) {
+                    setStatusVolumeFromPointer(x);
+                } else if (panelPressedControl == PANEL_DPI_SLIDER) {
                     Log.i(TAG, "DPI slider up x=" + x + " y=" + y + " dpi=" + densityDpi);
                     setDensityFromPointer(x, true);
                 }
@@ -3161,6 +3169,7 @@ public final class MainActivity extends Activity {
                     statusBarVisible = true;
                     scheduleGlassBackdropRefresh(true);
                 } else if (!appDropped && !panelDragOpened
+                        && panelPressedControl != PANEL_VOLUME_SLIDER
                         && panelPressedControl != PANEL_DPI_SLIDER) {
                     int releasedControl = hitQuickControl(x, y);
                     if (releasedControl == panelPressedControl) activateQuickControl(releasedControl, x);
@@ -3169,17 +3178,17 @@ public final class MainActivity extends Activity {
                 panelDragFromBar = false;
                 panelPressedControl = PANEL_NONE;
                 panelAppDrag = null;
-                if (wasStatusBarAppDrag && !appDropped) updateStatusBarDwell();
+                if (wasQuickUiDrag && !appDropped) updateStatusBarDwell();
                 invalidate();
                 return true;
             }
             if (action == MotionEvent.ACTION_CANCEL) {
-                boolean wasStatusBarAppDrag = panelAppDrag != null && panelAppDrag.fromStatusBar;
+                boolean wasQuickUiDrag = isDraggingQuickUiControl();
                 panelPointerDown = false;
                 panelDragFromBar = false;
                 panelPressedControl = PANEL_NONE;
                 panelAppDrag = null;
-                if (wasStatusBarAppDrag) updateStatusBarDwell();
+                if (wasQuickUiDrag) updateStatusBarDwell();
                 return true;
             }
             return true;
@@ -3264,13 +3273,27 @@ public final class MainActivity extends Activity {
             invalidate();
         }
 
+        private void setMusicVolume(AudioManager audio, int targetIndex) {
+            if (audio == null) return;
+            int max = audio.getStreamMaxVolume(AudioManager.STREAM_MUSIC);
+            int clamped = Math.max(0, Math.min(max, targetIndex));
+            if (audio.getStreamVolume(AudioManager.STREAM_MUSIC) == clamped) return;
+            IDisplayService service = displayService;
+            if (service != null) {
+                try {
+                    if (service.setStreamVolume(AudioManager.STREAM_MUSIC, clamped, 0)) return;
+                } catch (RemoteException | RuntimeException e) {
+                    Log.w(TAG, "privileged setStreamVolume failed", e);
+                }
+            }
+            audio.setStreamVolume(AudioManager.STREAM_MUSIC, clamped, 0);
+        }
+
         private void adjustVolume(int direction) {
             AudioManager audio = (AudioManager) getSystemService(AUDIO_SERVICE);
             if (audio == null) return;
             int current = audio.getStreamVolume(AudioManager.STREAM_MUSIC);
-            int max = audio.getStreamMaxVolume(AudioManager.STREAM_MUSIC);
-            audio.setStreamVolume(AudioManager.STREAM_MUSIC,
-                    Math.max(0, Math.min(max, current + direction)), 0);
+            setMusicVolume(audio, current + direction);
             invalidate();
         }
 
@@ -3281,7 +3304,7 @@ public final class MainActivity extends Activity {
             float ratio = Math.max(0f, Math.min(1f, (x - layout.sliderLeft)
                     / (layout.sliderRight - layout.sliderLeft)));
             int max = audio.getStreamMaxVolume(AudioManager.STREAM_MUSIC);
-            audio.setStreamVolume(AudioManager.STREAM_MUSIC, Math.round(max * ratio), 0);
+            setMusicVolume(audio, Math.round(max * ratio));
             invalidate();
         }
 
@@ -3777,7 +3800,9 @@ public final class MainActivity extends Activity {
                 int index = (int) Math.floor((x - layout.appsLeft + halfGap) / panelDp(STATUS_ITEM_PITCH_DP));
                 if (index >= 0 && index < layout.apps.size()) return PANEL_RECENT_APP_BASE + index;
             }
-            if (x >= layout.sliderLeft && x <= layout.sliderRight) return PANEL_VOLUME_SLIDER;
+            float sliderHitLeft = layout.sliderLeft - panelDp(4f);
+            float sliderHitRight = Math.min(layout.sliderRight + panelDp(4f), layout.appsLeft - halfGap - 1f);
+            if (x >= sliderHitLeft && x <= sliderHitRight) return PANEL_VOLUME_SLIDER;
             return PANEL_APPS;
         }
 

@@ -42,4 +42,5 @@ interface IDisplayService {
     String[] activateSplitPair();
     String[] closeSplitPair();
     String[] ungroupSplitPair(boolean preferFirstSide);
+    boolean setStreamVolume(int streamType, int index, int flags);
 }
