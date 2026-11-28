@@ -311,6 +311,7 @@ public final class MainActivity extends Activity {
     private static final int THEME_MODE_LIGHT = 1;
     private static final int THEME_MODE_DARK = 2;
     private static final String PREF_THEME_MODE = "theme_mode";
+    private static final String PREF_APP_ICON_PACK = "app_icon_pack";
     private static final int LAYOUT_CONFIG_MASK = ActivityInfo.CONFIG_ORIENTATION
             | ActivityInfo.CONFIG_SCREEN_SIZE
             | ActivityInfo.CONFIG_SMALLEST_SCREEN_SIZE
@@ -453,6 +454,8 @@ public final class MainActivity extends Activity {
     private final java.util.HashMap<String, android.graphics.drawable.Drawable> launcherIconCache = new java.util.HashMap<>();
     private final java.util.HashMap<String, android.graphics.drawable.Drawable> panelLauncherIconCache = new java.util.HashMap<>();
     private final java.util.HashMap<String, android.graphics.drawable.Drawable> recentIconCache = new java.util.HashMap<>();
+    private IconPackManager iconPackManager;
+    private String selectedIconPack = "";
     private final java.util.HashMap<String, String> panelDisplayLabelCache = new java.util.HashMap<>();
     private boolean showSystemApps;
     private boolean editFavorites;
@@ -646,6 +649,9 @@ public final class MainActivity extends Activity {
         Shizuku.addBinderDeadListener(binderDeadListener);
         externalDisplay = findExternalDisplay();
         showSystemApps = preferences.getBoolean("show_system_apps", false);
+        selectedIconPack = preferences.getString(PREF_APP_ICON_PACK, "");
+        iconPackManager = new IconPackManager(this);
+        iconPackManager.select(selectedIconPack);
         favoritePackages = new HashSet<>(preferences.getStringSet("favorite_apps", Collections.emptySet()));
         mouseModePackages = new HashSet<>(preferences.getStringSet("mouse_mode_apps", Collections.emptySet()));
         densityCompatPackages = new HashSet<>(preferences.getStringSet("density_compat_apps", Collections.emptySet()));
@@ -4075,7 +4081,10 @@ public final class MainActivity extends Activity {
             android.graphics.drawable.Drawable cached = recentIconCache.get(packageName);
             if (cached != null) return cached;
             try {
-                android.graphics.drawable.Drawable icon = getPackageManager().getApplicationIcon(packageName);
+                ResolveInfo launcher = launcherByPackage.get(packageName);
+                android.graphics.drawable.Drawable icon = iconPackManager != null && launcher != null
+                        ? iconPackManager.loadIcon(packageName, launcher.activityInfo.name) : null;
+                if (icon == null) icon = getPackageManager().getApplicationIcon(packageName);
                 if (icon != null) recentIconCache.put(packageName, icon);
                 return icon;
             } catch (android.content.pm.PackageManager.NameNotFoundException | RuntimeException e) {
@@ -6051,7 +6060,9 @@ public final class MainActivity extends Activity {
         String packageName = app.activityInfo.packageName;
         android.graphics.drawable.Drawable icon = launcherIconCache.get(packageName);
         if (icon == null) {
-            icon = app.loadIcon(getPackageManager());
+            icon = iconPackManager != null
+                    ? iconPackManager.loadIcon(packageName, app.activityInfo.name) : null;
+            if (icon == null) icon = app.loadIcon(getPackageManager());
             launcherIconCache.put(packageName, icon);
         }
         return icon;
@@ -7186,6 +7197,28 @@ public final class MainActivity extends Activity {
             }
         });
 
+        View iconPackDivider = new View(this);
+        LinearLayout.LayoutParams iconPackDividerParams = new LinearLayout.LayoutParams(-1, Math.max(1, dp(1)));
+        iconPackDividerParams.setMargins(0, dp(10), 0, dp(10));
+        appsCardView.addView(iconPackDivider, iconPackDividerParams);
+
+        LinearLayout iconPackRow = new LinearLayout(this);
+        iconPackRow.setOrientation(LinearLayout.HORIZONTAL);
+        iconPackRow.setGravity(Gravity.CENTER_VERTICAL);
+        iconPackRow.setClickable(true);
+        iconPackRow.setFocusable(true);
+        LinearLayout iconPackTextCol = new LinearLayout(this);
+        iconPackTextCol.setOrientation(LinearLayout.VERTICAL);
+        TextView iconPackTitle = text("应用图标", 13.5f, true, theme.textPrimary);
+        TextView iconPackSub = text(iconPackSelectionLabel(selectedIconPack), 11f, false, theme.textMuted);
+        iconPackTextCol.addView(iconPackTitle, fullWidth());
+        iconPackTextCol.addView(iconPackSub, margins(0, 2, 0, 0));
+        iconPackRow.addView(iconPackTextCol, new LinearLayout.LayoutParams(0, -2, 1f));
+        ImageView iconPackChevron = settingsRowChevron();
+        iconPackRow.addView(iconPackChevron, new LinearLayout.LayoutParams(dp(16), dp(16)));
+        appsCardView.addView(iconPackRow, fullWidth());
+        iconPackRow.setOnClickListener(v -> showIconPackPicker(iconPackSub));
+
         TextView helpHeader = settingsHeader(body, "帮助");
         LiquidGlassEngine.LiquidGlassCardLayout helpCardView = settingsGlassCard(body, 14);
         LinearLayout helpRow = new LinearLayout(this);
@@ -7308,6 +7341,11 @@ public final class MainActivity extends Activity {
             systemApps.setThumbTintList(null);
             systemApps.setTrackDrawable(buildSmartisanSwitchTrack(palette));
             systemApps.setThumbDrawable(buildSmartisanSwitchThumb(palette));
+            iconPackTitle.setTextColor(palette.textPrimary);
+            iconPackSub.setTextColor(palette.textMuted);
+            iconPackDivider.setBackgroundColor(palette.divider);
+            iconPackRow.setBackground(buildTileBackground(palette, false));
+            styleSettingsChevron(iconPackChevron, palette);
 
             helpTitle.setTextColor(palette.textPrimary);
             helpSub.setTextColor(palette.textMuted);
@@ -7346,6 +7384,54 @@ public final class MainActivity extends Activity {
         if (dialog.getWindow() != null) dialog.getWindow().setLayout(-1, -1);
         applySettingsTheme.run();
         dialogRoot.requestApplyInsets();
+    }
+
+    private String iconPackSelectionLabel(String packageName) {
+        if (packageName == null || packageName.isEmpty()) return "默认图标（应用或系统资源）";
+        try {
+            android.content.pm.ApplicationInfo info = getPackageManager().getApplicationInfo(packageName, 0);
+            return String.valueOf(getPackageManager().getApplicationLabel(info)) + "（未覆盖项使用默认图标）";
+        } catch (PackageManager.NameNotFoundException | RuntimeException e) {
+            return "所选图标包不可用，当前显示默认图标";
+        }
+    }
+
+    private void showIconPackPicker(TextView summary) {
+        List<IconPackManager.PackInfo> packs = IconPackManager.discover(this);
+        CharSequence[] labels = new CharSequence[packs.size() + 1];
+        labels[0] = "默认图标（应用或系统资源）";
+        int checked = 0;
+        for (int i = 0; i < packs.size(); i++) {
+            IconPackManager.PackInfo pack = packs.get(i);
+            labels[i + 1] = pack.label;
+            if (pack.packageName.equals(selectedIconPack)) checked = i + 1;
+        }
+        new android.app.AlertDialog.Builder(this, theme != null && theme.isDark
+                ? android.app.AlertDialog.THEME_DEVICE_DEFAULT_DARK
+                : android.app.AlertDialog.THEME_DEVICE_DEFAULT_LIGHT)
+                .setTitle("应用图标")
+                .setSingleChoiceItems(labels, checked, (dialog, which) -> {
+                    String packageName = which == 0 ? "" : packs.get(which - 1).packageName;
+                    getPreferences(MODE_PRIVATE).edit().putString(PREF_APP_ICON_PACK, packageName).apply();
+                    for (MainActivity activity : activeThemeTargets()) {
+                        if (activity.isFinishing() || activity.isDestroyed()) continue;
+                        activity.selectedIconPack = packageName;
+                        if (activity.iconPackManager == null) activity.iconPackManager = new IconPackManager(activity);
+                        activity.iconPackManager.select(packageName);
+                        activity.launcherIconCache.clear();
+                        activity.panelLauncherIconCache.clear();
+                        activity.recentIconCache.clear();
+                        if (activity.appGrid != null) activity.rebuildAppsGrid();
+                        if (activity.mousePointerView != null) {
+                            activity.mousePointerView.invalidateRecentTasks();
+                            activity.mousePointerView.invalidate();
+                        }
+                    }
+                    if (summary != null) summary.setText(iconPackSelectionLabel(packageName));
+                    dialog.dismiss();
+                })
+                .setNegativeButton("取消", null)
+                .show();
     }
 
     private TextView settingsHeader(LinearLayout body, String label) {

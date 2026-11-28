@@ -16,6 +16,14 @@
             <action android:name="android.intent.action.VIEW" />
             <data android:mimeType="image/png" />
         </intent>
+        <intent><action android:name="org.adw.launcher.THEMES" /></intent>
+        <intent><action android:name="com.novalauncher.THEME" /></intent>
+        <intent><action android:name="org.adw.ActivityStarter.THEMES" /></intent>
+        <intent><action android:name="com.anddoes.launcher.THEME" /></intent>
+        <intent><action android:name="com.teslacoilsw.launcher.THEME" /></intent>
+        <intent><action android:name="com.gau.go.launcherex.theme" /></intent>
+        <intent><action android:name="com.fede.launcher.THEME" /></intent>
+        <intent><action android:name="com.atom.launcher.THEME" /></intent>
         <package android:name="moe.shizuku.privileged.api" />
     </queries>
 
