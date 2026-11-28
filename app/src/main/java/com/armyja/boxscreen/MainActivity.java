@@ -4122,24 +4122,6 @@ public final class MainActivity extends Activity {
             }
         }
 
-        private void drawStatusBarIcon(Canvas canvas, Drawable icon,
-                float left, float top, float right, float bottom, float rx) {
-            drawIconOriginal(canvas, icon, left, top, right, bottom);
-            drawStatusBarIconFrame(canvas, left, top, right, bottom, rx);
-        }
-
-        private void drawStatusBarIconFrame(Canvas canvas,
-                float left, float top, float right, float bottom, float rx) {
-            SmartisanPalette t = activePanelTheme();
-            panelPaint.setShader(null);
-            panelPaint.setStyle(Paint.Style.STROKE);
-            panelPaint.setStrokeWidth(Math.max(1f, panelDp(0.75f)));
-            panelPaint.setColor(t.isDark ? 0x1cffffff : 0x22000000);
-            panelRect.set(left, top, right, bottom);
-            canvas.drawRoundRect(panelRect, rx, rx, panelPaint);
-            panelPaint.setStyle(Paint.Style.FILL);
-        }
-
         private String panelDisplayLabel(ResolveInfo app, float width) {
             String key = app.activityInfo.packageName + ":" + Math.round(width);
             String label = panelDisplayLabelCache.get(key);
@@ -4769,11 +4751,10 @@ public final class MainActivity extends Activity {
                     if (task.isSplitPair()) {
                         drawSplitPairStatusIcon(canvas, task,
                                 iconLeft, iconTop, iconRight, iconBottom);
-                        drawStatusBarIconFrame(canvas, iconLeft, iconTop, iconRight, iconBottom, panelDp(6));
                     } else {
                         try {
-                            drawStatusBarIcon(canvas, recentTaskIcon(task.packageName),
-                                    iconLeft, iconTop, iconRight, iconBottom, panelDp(6));
+                            drawIconOriginal(canvas, recentTaskIcon(task.packageName),
+                                    iconLeft, iconTop, iconRight, iconBottom);
                         } catch (RuntimeException ignored) { }
                     }
                 }
