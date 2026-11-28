@@ -4107,27 +4107,12 @@ public final class MainActivity extends Activity {
             return icon;
         }
 
-        private void drawClippedPanelIcon(Canvas canvas, Drawable icon,
-                float left, float top, float right, float bottom, float rx) {
+        private void drawIconOriginal(Canvas canvas, Drawable icon,
+                float left, float top, float right, float bottom) {
             if (icon == null) return;
-            SmartisanPalette t = activePanelTheme();
-            if (!t.isDark) {
-                panelPaint.setShader(null);
-                panelPaint.setStyle(Paint.Style.FILL);
-                panelPaint.setColor(0x14000000);
-                panelRect.set(left, top + Math.max(1f, panelDp(1)), right, bottom + Math.max(1f, panelDp(1)));
-                canvas.drawRoundRect(panelRect, rx, rx, panelPaint);
-                panelPaint.setColor(0xffffffff);
-                panelRect.set(left, top, right, bottom);
-                canvas.drawRoundRect(panelRect, rx, rx, panelPaint);
-            }
             icon.copyBounds(savedIconBounds);
             canvas.save();
             try {
-                statusIconRect.set(left, top, right, bottom);
-                statusClipPath.reset();
-                statusClipPath.addRoundRect(statusIconRect, rx, rx, Path.Direction.CW);
-                canvas.clipPath(statusClipPath);
                 icon.setBounds(Math.round(left), Math.round(top),
                         Math.round(right), Math.round(bottom));
                 icon.draw(canvas);
@@ -4135,6 +4120,17 @@ public final class MainActivity extends Activity {
                 canvas.restore();
                 icon.setBounds(savedIconBounds);
             }
+        }
+
+        private void drawStatusBarIcon(Canvas canvas, Drawable icon,
+                float left, float top, float right, float bottom, float rx) {
+            drawIconOriginal(canvas, icon, left, top, right, bottom);
+            drawStatusBarIconFrame(canvas, left, top, right, bottom, rx);
+        }
+
+        private void drawStatusBarIconFrame(Canvas canvas,
+                float left, float top, float right, float bottom, float rx) {
+            SmartisanPalette t = activePanelTheme();
             panelPaint.setShader(null);
             panelPaint.setStyle(Paint.Style.STROKE);
             panelPaint.setStrokeWidth(Math.max(1f, panelDp(0.75f)));
@@ -4650,7 +4646,6 @@ public final class MainActivity extends Activity {
                 int columns = quickPanelColumnCount(apps.size());
                 float tileWidth = (width - horizontalPadding * 2f - tileGap * (columns - 1)) / columns;
                 float iconSize = panelDp(30);
-                float iconRx = panelDp(7);
                 for (int i = 0; i < apps.size(); i++) {
                     int row = i / columns;
                     int column = i % columns;
@@ -4673,8 +4668,8 @@ public final class MainActivity extends Activity {
                     float iLeft = left + panelDp(10);
                     float iTop = top + (tileHeight - iconSize) / 2f;
                     try {
-                        drawClippedPanelIcon(canvas, launcherIcon(app),
-                                iLeft, iTop, iLeft + iconSize, iTop + iconSize, iconRx);
+                        drawIconOriginal(canvas, launcherIcon(app),
+                                iLeft, iTop, iLeft + iconSize, iTop + iconSize);
                     } catch (RuntimeException ignored) { }
 
                     panelTextPaint.setColor(t.textPrimary);
@@ -4772,11 +4767,12 @@ public final class MainActivity extends Activity {
                     float iconRight = pillRight - panelDp(2);
                     float iconBottom = pillBottom - panelDp(2);
                     if (task.isSplitPair()) {
-                        drawSplitPairStatusIcon(canvas, task, pillLeft, pillTop, pillRight, pillBottom,
+                        drawSplitPairStatusIcon(canvas, task,
                                 iconLeft, iconTop, iconRight, iconBottom);
+                        drawStatusBarIconFrame(canvas, iconLeft, iconTop, iconRight, iconBottom, panelDp(6));
                     } else {
                         try {
-                            drawClippedPanelIcon(canvas, recentTaskIcon(task.packageName),
+                            drawStatusBarIcon(canvas, recentTaskIcon(task.packageName),
                                     iconLeft, iconTop, iconRight, iconBottom, panelDp(6));
                         } catch (RuntimeException ignored) { }
                     }
@@ -4813,51 +4809,18 @@ public final class MainActivity extends Activity {
         }
 
         private void drawSplitPairStatusIcon(Canvas canvas, RecentVirtualTask task,
-                float pillLeft, float pillTop, float pillRight, float pillBottom,
                 float iconLeft, float iconTop, float iconRight, float iconBottom) {
-            SmartisanPalette t = activePanelTheme();
             float subSize = panelDp(18);
-            float subRadius = panelDp(4);
             try {
                 android.graphics.drawable.Drawable firstIcon = recentTaskIcon(task.packageName);
-                if (firstIcon != null) {
-                    canvas.save();
-                    statusIconRect.set(iconLeft, iconTop, iconLeft + subSize, iconTop + subSize);
-                    statusClipPath.reset();
-                    statusClipPath.addRoundRect(statusIconRect, subRadius, subRadius, Path.Direction.CW);
-                    canvas.clipPath(statusClipPath);
-                    firstIcon.setBounds(Math.round(statusIconRect.left), Math.round(statusIconRect.top),
-                            Math.round(statusIconRect.right), Math.round(statusIconRect.bottom));
-                    firstIcon.draw(canvas);
-                    canvas.restore();
-                }
+                drawIconOriginal(canvas, firstIcon,
+                        iconLeft, iconTop, iconLeft + subSize, iconTop + subSize);
             } catch (RuntimeException ignored) { }
-
-            float gap = Math.max(1f, panelDp(1));
-            canvas.save();
-            statusIconRect.set(pillLeft, pillTop, pillRight, pillBottom);
-            statusClipPath.reset();
-            statusClipPath.addRoundRect(statusIconRect, panelDp(8), panelDp(8), Path.Direction.CW);
-            canvas.clipPath(statusClipPath);
-            panelPaint.setShader(null);
-            panelPaint.setColor(t.cardBg);
-            canvas.drawRoundRect(iconRight - subSize - gap, iconBottom - subSize - gap,
-                    iconRight + gap, iconBottom + gap, panelDp(5), panelDp(5), panelPaint);
-            canvas.restore();
 
             try {
                 android.graphics.drawable.Drawable secondIcon = recentTaskIcon(task.secondPackageName);
-                if (secondIcon != null) {
-                    canvas.save();
-                    statusIconRect.set(iconRight - subSize, iconBottom - subSize, iconRight, iconBottom);
-                    statusClipPath.reset();
-                    statusClipPath.addRoundRect(statusIconRect, subRadius, subRadius, Path.Direction.CW);
-                    canvas.clipPath(statusClipPath);
-                    secondIcon.setBounds(Math.round(statusIconRect.left), Math.round(statusIconRect.top),
-                            Math.round(statusIconRect.right), Math.round(statusIconRect.bottom));
-                    secondIcon.draw(canvas);
-                    canvas.restore();
-                }
+                drawIconOriginal(canvas, secondIcon,
+                        iconRight - subSize, iconBottom - subSize, iconRight, iconBottom);
             } catch (RuntimeException ignored) { }
         }
 
@@ -5836,7 +5799,6 @@ public final class MainActivity extends Activity {
                 canvas.save();
                 canvas.clipRect(area.left, area.top + headerHeight, area.right, area.bottom);
                 float iconHalf = Math.round(panelDp(17));
-                float iconRx = panelDp(7);
                 panelTextPaint.setTypeface(android.graphics.Typeface.DEFAULT);
                 panelTextPaint.setTextAlign(Paint.Align.CENTER);
                 panelTextPaint.setTextSize(panelDp(11.5f));
@@ -5868,9 +5830,9 @@ public final class MainActivity extends Activity {
                     float x = cellLeft + cellWidth * 0.5f;
                     ResolveInfo app = apps.get(i);
                     try {
-                        drawClippedPanelIcon(canvas, launcherIcon(app),
+                        drawIconOriginal(canvas, launcherIcon(app),
                                 x - iconHalf, y + panelDp(4),
-                                x + iconHalf, y + panelDp(4) + 2 * iconHalf, iconRx);
+                                x + iconHalf, y + panelDp(4) + 2 * iconHalf);
                     } catch (RuntimeException ignored) { }
                     panelTextPaint.setColor(t.textPrimary);
                     canvas.drawText(panelDisplayLabel(app, cellWidth - panelDp(8)),
@@ -6136,12 +6098,6 @@ public final class MainActivity extends Activity {
                 ? appGrid.getWidth() / appColumns : 0;
         appGrid.setClipChildren(false);
         appGrid.setClipToPadding(false);
-        final int plateRadius = dp(11);
-        final android.view.ViewOutlineProvider iconOutlineProvider = new android.view.ViewOutlineProvider() {
-            @Override public void getOutline(View v, android.graphics.Outline outline) {
-                outline.setRoundRect(0, 0, v.getWidth(), v.getHeight(), plateRadius);
-            }
-        };
         for (ResolveInfo app : visible) {
             String packageName = app.activityInfo.packageName;
             String appLabel = getLauncherLabel(app);
@@ -6161,15 +6117,9 @@ public final class MainActivity extends Activity {
             iconBox.setClipToPadding(false);
 
             FrameLayout iconPlate = new FrameLayout(this);
-            iconPlate.setBackground(theme.isDark ? null : roundedCard(0xffffffff, 0, 11));
-            iconPlate.setOutlineProvider(iconOutlineProvider);
-            iconPlate.setClipToOutline(true);
-            iconPlate.setForeground(buildIconHairlineOutline(theme.isDark));
-            iconPlate.setElevation(theme.isDark ? dp(1.5f) : dp(2.2f));
-            if (Build.VERSION.SDK_INT >= 28) {
-                iconPlate.setOutlineAmbientShadowColor(theme.isDark ? 0x55000000 : 0x26000000);
-                iconPlate.setOutlineSpotShadowColor(theme.isDark ? 0x66000000 : 0x36000000);
-            }
+            iconPlate.setBackgroundColor(android.graphics.Color.TRANSPARENT);
+            iconPlate.setClipChildren(false);
+            iconPlate.setClipToPadding(false);
 
             ImageView icon = new ImageView(this);
             icon.setScaleType(ImageView.ScaleType.FIT_CENTER);
@@ -7878,14 +7828,6 @@ public final class MainActivity extends Activity {
         layer.setLayerInset(0, 0, lip, 0, 0);
         layer.setLayerInset(1, 0, 0, 0, lip);
         return layer;
-    }
-
-    private Drawable buildIconHairlineOutline(boolean dark) {
-        GradientDrawable d = new GradientDrawable();
-        d.setColor(0x00000000);
-        d.setCornerRadius(dp(11));
-        d.setStroke(Math.max(1, Math.round(dp(0.75f))), dark ? 0x18ffffff : 0x1b000000);
-        return d;
     }
 
     private Drawable buildBeveledFace(int top, int bottom, int border, int shadowColor, int radiusDp, boolean pressed) {
