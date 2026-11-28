@@ -7101,6 +7101,7 @@ public final class MainActivity extends Activity {
         appsRow.setGravity(Gravity.CENTER_VERTICAL);
         appsRow.setClickable(true);
         appsRow.setFocusable(true);
+        appsRow.setBackground(settingsOptionRowBackground(theme));
         LinearLayout appsTextCol = new LinearLayout(this);
         appsTextCol.setOrientation(LinearLayout.VERTICAL);
         TextView sysAppsTitle = text("显示系统应用", 13.5f, true, theme.textPrimary);
@@ -7275,7 +7276,7 @@ public final class MainActivity extends Activity {
             iconPackTitle.setTextColor(palette.textPrimary);
             iconPackSub.setTextColor(palette.textMuted);
             iconPackDivider.setBackgroundColor(palette.divider);
-            iconPackRow.setBackground(buildTileBackground(palette, false));
+            iconPackRow.setBackground(settingsOptionRowBackground(palette));
             styleSettingsChevron(iconPackChevron, palette);
 
             helpTitle.setTextColor(palette.textPrimary);
@@ -7300,9 +7301,10 @@ public final class MainActivity extends Activity {
             aboutDivider.setBackgroundColor(palette.divider);
             releasesTitle.setTextColor(palette.textPrimary);
             releasesSub.setTextColor(palette.textMuted);
-            helpRow.setBackground(buildTileBackground(palette, false));
-            checkUpdateRow.setBackground(buildTileBackground(palette, false));
-            releasesRow.setBackground(buildTileBackground(palette, false));
+            appsRow.setBackground(settingsOptionRowBackground(palette));
+            helpRow.setBackground(settingsOptionRowBackground(palette));
+            checkUpdateRow.setBackground(settingsOptionRowBackground(palette));
+            releasesRow.setBackground(settingsOptionRowBackground(palette));
             settingsTopBarGlass.invalidateBackdrop();
         };
 
@@ -7929,6 +7931,16 @@ public final class MainActivity extends Activity {
         } else {
             states.addState(new int[0], roundedCard(0x00000000, 0x00000000, 10));
         }
+        return states;
+    }
+
+    private Drawable settingsOptionRowBackground(SmartisanPalette palette) {
+        if (palette == null) return roundedCard(0x00000000, 0x00000000, 10);
+        if (!palette.glass) return buildTileBackground(palette, false);
+        StateListDrawable states = new StateListDrawable();
+        states.addState(new int[]{android.R.attr.state_pressed},
+                roundedCard(0x00000000, 0x00000000, 10));
+        states.addState(new int[0], roundedCard(0x00000000, 0x00000000, 10));
         return states;
     }
 
