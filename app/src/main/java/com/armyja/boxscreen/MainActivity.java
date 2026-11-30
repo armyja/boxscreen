@@ -102,75 +102,77 @@ public final class MainActivity extends Activity {
     private static final long DISPLAY_RECOVERY_DELAY_MS = 250;
 
     private static final class SmartisanPalette {
-        final boolean isDark;
+        boolean isDark;
         final boolean glass;
-        final int pageBg;
-        final int titleBarTop;
-        final int titleBarBottom;
-        final int titleBarBorder;
-        final int titleBarShadowStart;
-        final int titleBarIcon;
-        final int cardBg;
-        final int appsCardBg;
-        final int cardBorder;
-        final int cardShadow;
-        final int divider;
-        final int textPrimary;
-        final int textSecondary;
-        final int textMuted;
-        final int textSection;
-        final int textDisabled;
-        final int chipBg;
-        final int chipBorder;
-        final int accentRedTop;
-        final int accentRedBottom;
-        final int accentRedBorder;
-        final int accentRedPressedTop;
-        final int accentRedPressedBottom;
-        final int accentRedPressedBorder;
-        final int softRedTop;
-        final int softRedBottom;
-        final int softRedBorder;
-        final int softRedPressedTop;
-        final int softRedPressedBottom;
-        final int softRedText;
-        final int accentBlue;
-        final int accentBlueSoftBg;
-        final int accentBlueSoftBorder;
-        final int accentBlueText;
-        final int amberSoftBg;
-        final int amberSoftBorder;
-        final int amberText;
-        final int btnTop;
-        final int btnBottom;
-        final int btnBorder;
-        final int btnPressedTop;
-        final int btnPressedBottom;
-        final int btnPressedBorder;
-        final int btnShadow;
-        final int btnDisabledBg;
-        final int btnDisabledBorder;
-        final int searchBgTop;
-        final int searchBgBottom;
-        final int searchBorder;
-        final int tilePressedBg;
-        final int tileFavEditBg;
-        final int tileFavEditBorder;
-        final int sliderTrackTop;
-        final int sliderTrackBottom;
-        final int sliderTrackBorder;
-        final int sliderThumbTop;
-        final int sliderThumbBottom;
-        final int sliderThumbBorder;
-        final int switchOffTrack;
-        final int switchOffBorder;
-        final int switchOnTrack;
-        final int switchOnBorder;
-        final int webBg;
+        float darkFactor;
+        int pageBg;
+        int titleBarTop;
+        int titleBarBottom;
+        int titleBarBorder;
+        int titleBarShadowStart;
+        int titleBarIcon;
+        int cardBg;
+        int appsCardBg;
+        int cardBorder;
+        int cardShadow;
+        int divider;
+        int textPrimary;
+        int textSecondary;
+        int textMuted;
+        int textSection;
+        int textDisabled;
+        int chipBg;
+        int chipBorder;
+        int accentRedTop;
+        int accentRedBottom;
+        int accentRedBorder;
+        int accentRedPressedTop;
+        int accentRedPressedBottom;
+        int accentRedPressedBorder;
+        int softRedTop;
+        int softRedBottom;
+        int softRedBorder;
+        int softRedPressedTop;
+        int softRedPressedBottom;
+        int softRedText;
+        int accentBlue;
+        int accentBlueSoftBg;
+        int accentBlueSoftBorder;
+        int accentBlueText;
+        int amberSoftBg;
+        int amberSoftBorder;
+        int amberText;
+        int btnTop;
+        int btnBottom;
+        int btnBorder;
+        int btnPressedTop;
+        int btnPressedBottom;
+        int btnPressedBorder;
+        int btnShadow;
+        int btnDisabledBg;
+        int btnDisabledBorder;
+        int searchBgTop;
+        int searchBgBottom;
+        int searchBorder;
+        int tilePressedBg;
+        int tileFavEditBg;
+        int tileFavEditBorder;
+        int sliderTrackTop;
+        int sliderTrackBottom;
+        int sliderTrackBorder;
+        int sliderThumbTop;
+        int sliderThumbBottom;
+        int sliderThumbBorder;
+        int switchOffTrack;
+        int switchOffBorder;
+        int switchOnTrack;
+        int switchOnBorder;
+        int webBg;
 
         private SmartisanPalette(boolean dark, boolean glass) {
             this.isDark = dark;
             this.glass = glass;
+            this.darkFactor = dark ? 1f : 0f;
             if (dark) {
                 pageBg = glass ? 0xff090c12 : 0xff25282d;
                 titleBarTop = glass ? 0xd4111620 : 0xff292c31;
@@ -304,6 +306,75 @@ public final class MainActivity extends Activity {
 
         static SmartisanPalette of(boolean dark) {
             return new SmartisanPalette(dark, false);
+        }
+
+        void setInterpolated(SmartisanPalette light, SmartisanPalette dark, float factor) {
+            float t = Math.max(0f, Math.min(1f, factor));
+            this.darkFactor = t;
+            this.isDark = t >= 0.5f;
+            this.pageBg = LiquidGlassEngine.LiquidGlassParams.lerpColor(light.pageBg, dark.pageBg, t);
+            this.titleBarTop = LiquidGlassEngine.LiquidGlassParams.lerpColor(light.titleBarTop, dark.titleBarTop, t);
+            this.titleBarBottom = LiquidGlassEngine.LiquidGlassParams.lerpColor(light.titleBarBottom, dark.titleBarBottom, t);
+            this.titleBarBorder = LiquidGlassEngine.LiquidGlassParams.lerpColor(light.titleBarBorder, dark.titleBarBorder, t);
+            this.titleBarShadowStart = LiquidGlassEngine.LiquidGlassParams.lerpColor(light.titleBarShadowStart, dark.titleBarShadowStart, t);
+            this.titleBarIcon = LiquidGlassEngine.LiquidGlassParams.lerpColor(light.titleBarIcon, dark.titleBarIcon, t);
+            this.cardBg = LiquidGlassEngine.LiquidGlassParams.lerpColor(light.cardBg, dark.cardBg, t);
+            this.appsCardBg = LiquidGlassEngine.LiquidGlassParams.lerpColor(light.appsCardBg, dark.appsCardBg, t);
+            this.cardBorder = LiquidGlassEngine.LiquidGlassParams.lerpColor(light.cardBorder, dark.cardBorder, t);
+            this.cardShadow = LiquidGlassEngine.LiquidGlassParams.lerpColor(light.cardShadow, dark.cardShadow, t);
+            this.divider = LiquidGlassEngine.LiquidGlassParams.lerpColor(light.divider, dark.divider, t);
+            this.textPrimary = LiquidGlassEngine.LiquidGlassParams.lerpColor(light.textPrimary, dark.textPrimary, t);
+            this.textSecondary = LiquidGlassEngine.LiquidGlassParams.lerpColor(light.textSecondary, dark.textSecondary, t);
+            this.textMuted = LiquidGlassEngine.LiquidGlassParams.lerpColor(light.textMuted, dark.textMuted, t);
+            this.textSection = LiquidGlassEngine.LiquidGlassParams.lerpColor(light.textSection, dark.textSection, t);
+            this.textDisabled = LiquidGlassEngine.LiquidGlassParams.lerpColor(light.textDisabled, dark.textDisabled, t);
+            this.chipBg = LiquidGlassEngine.LiquidGlassParams.lerpColor(light.chipBg, dark.chipBg, t);
+            this.chipBorder = LiquidGlassEngine.LiquidGlassParams.lerpColor(light.chipBorder, dark.chipBorder, t);
+            this.accentRedTop = LiquidGlassEngine.LiquidGlassParams.lerpColor(light.accentRedTop, dark.accentRedTop, t);
+            this.accentRedBottom = LiquidGlassEngine.LiquidGlassParams.lerpColor(light.accentRedBottom, dark.accentRedBottom, t);
+            this.accentRedBorder = LiquidGlassEngine.LiquidGlassParams.lerpColor(light.accentRedBorder, dark.accentRedBorder, t);
+            this.accentRedPressedTop = LiquidGlassEngine.LiquidGlassParams.lerpColor(light.accentRedPressedTop, dark.accentRedPressedTop, t);
+            this.accentRedPressedBottom = LiquidGlassEngine.LiquidGlassParams.lerpColor(light.accentRedPressedBottom, dark.accentRedPressedBottom, t);
+            this.accentRedPressedBorder = LiquidGlassEngine.LiquidGlassParams.lerpColor(light.accentRedPressedBorder, dark.accentRedPressedBorder, t);
+            this.softRedTop = LiquidGlassEngine.LiquidGlassParams.lerpColor(light.softRedTop, dark.softRedTop, t);
+            this.softRedBottom = LiquidGlassEngine.LiquidGlassParams.lerpColor(light.softRedBottom, dark.softRedBottom, t);
+            this.softRedBorder = LiquidGlassEngine.LiquidGlassParams.lerpColor(light.softRedBorder, dark.softRedBorder, t);
+            this.softRedPressedTop = LiquidGlassEngine.LiquidGlassParams.lerpColor(light.softRedPressedTop, dark.softRedPressedTop, t);
+            this.softRedPressedBottom = LiquidGlassEngine.LiquidGlassParams.lerpColor(light.softRedPressedBottom, dark.softRedPressedBottom, t);
+            this.softRedText = LiquidGlassEngine.LiquidGlassParams.lerpColor(light.softRedText, dark.softRedText, t);
+            this.accentBlue = LiquidGlassEngine.LiquidGlassParams.lerpColor(light.accentBlue, dark.accentBlue, t);
+            this.accentBlueSoftBg = LiquidGlassEngine.LiquidGlassParams.lerpColor(light.accentBlueSoftBg, dark.accentBlueSoftBg, t);
+            this.accentBlueSoftBorder = LiquidGlassEngine.LiquidGlassParams.lerpColor(light.accentBlueSoftBorder, dark.accentBlueSoftBorder, t);
+            this.accentBlueText = LiquidGlassEngine.LiquidGlassParams.lerpColor(light.accentBlueText, dark.accentBlueText, t);
+            this.amberSoftBg = LiquidGlassEngine.LiquidGlassParams.lerpColor(light.amberSoftBg, dark.amberSoftBg, t);
+            this.amberSoftBorder = LiquidGlassEngine.LiquidGlassParams.lerpColor(light.amberSoftBorder, dark.amberSoftBorder, t);
+            this.amberText = LiquidGlassEngine.LiquidGlassParams.lerpColor(light.amberText, dark.amberText, t);
+            this.btnTop = LiquidGlassEngine.LiquidGlassParams.lerpColor(light.btnTop, dark.btnTop, t);
+            this.btnBottom = LiquidGlassEngine.LiquidGlassParams.lerpColor(light.btnBottom, dark.btnBottom, t);
+            this.btnBorder = LiquidGlassEngine.LiquidGlassParams.lerpColor(light.btnBorder, dark.btnBorder, t);
+            this.btnPressedTop = LiquidGlassEngine.LiquidGlassParams.lerpColor(light.btnPressedTop, dark.btnPressedTop, t);
+            this.btnPressedBottom = LiquidGlassEngine.LiquidGlassParams.lerpColor(light.btnPressedBottom, dark.btnPressedBottom, t);
+            this.btnPressedBorder = LiquidGlassEngine.LiquidGlassParams.lerpColor(light.btnPressedBorder, dark.btnPressedBorder, t);
+            this.btnShadow = LiquidGlassEngine.LiquidGlassParams.lerpColor(light.btnShadow, dark.btnShadow, t);
+            this.btnDisabledBg = LiquidGlassEngine.LiquidGlassParams.lerpColor(light.btnDisabledBg, dark.btnDisabledBg, t);
+            this.btnDisabledBorder = LiquidGlassEngine.LiquidGlassParams.lerpColor(light.btnDisabledBorder, dark.btnDisabledBorder, t);
+            this.searchBgTop = LiquidGlassEngine.LiquidGlassParams.lerpColor(light.searchBgTop, dark.searchBgTop, t);
+            this.searchBgBottom = LiquidGlassEngine.LiquidGlassParams.lerpColor(light.searchBgBottom, dark.searchBgBottom, t);
+            this.searchBorder = LiquidGlassEngine.LiquidGlassParams.lerpColor(light.searchBorder, dark.searchBorder, t);
+            this.tilePressedBg = LiquidGlassEngine.LiquidGlassParams.lerpColor(light.tilePressedBg, dark.tilePressedBg, t);
+            this.tileFavEditBg = LiquidGlassEngine.LiquidGlassParams.lerpColor(light.tileFavEditBg, dark.tileFavEditBg, t);
+            this.tileFavEditBorder = LiquidGlassEngine.LiquidGlassParams.lerpColor(light.tileFavEditBorder, dark.tileFavEditBorder, t);
+            this.sliderTrackTop = LiquidGlassEngine.LiquidGlassParams.lerpColor(light.sliderTrackTop, dark.sliderTrackTop, t);
+            this.sliderTrackBottom = LiquidGlassEngine.LiquidGlassParams.lerpColor(light.sliderTrackBottom, dark.sliderTrackBottom, t);
+            this.sliderTrackBorder = LiquidGlassEngine.LiquidGlassParams.lerpColor(light.sliderTrackBorder, dark.sliderTrackBorder, t);
+            this.sliderThumbTop = LiquidGlassEngine.LiquidGlassParams.lerpColor(light.sliderThumbTop, dark.sliderThumbTop, t);
+            this.sliderThumbBottom = LiquidGlassEngine.LiquidGlassParams.lerpColor(light.sliderThumbBottom, dark.sliderThumbBottom, t);
+            this.sliderThumbBorder = LiquidGlassEngine.LiquidGlassParams.lerpColor(light.sliderThumbBorder, dark.sliderThumbBorder, t);
+            this.switchOffTrack = LiquidGlassEngine.LiquidGlassParams.lerpColor(light.switchOffTrack, dark.switchOffTrack, t);
+            this.switchOffBorder = LiquidGlassEngine.LiquidGlassParams.lerpColor(light.switchOffBorder, dark.switchOffBorder, t);
+            this.switchOnTrack = LiquidGlassEngine.LiquidGlassParams.lerpColor(light.switchOnTrack, dark.switchOnTrack, t);
+            this.switchOnBorder = LiquidGlassEngine.LiquidGlassParams.lerpColor(light.switchOnBorder, dark.switchOnBorder, t);
+            this.webBg = LiquidGlassEngine.LiquidGlassParams.lerpColor(light.webBg, dark.webBg, t);
         }
     }
 
@@ -1180,6 +1251,13 @@ public final class MainActivity extends Activity {
                     if (outputSurface == view) detachOutputSurfaceForRecreation();
                 }
             });
+            buffered.setBackdropListener(frame -> {
+                if (mousePointerView != null && outputSurface == buffered) {
+                    mousePointerView.onGpuBackdropFrame(frame);
+                } else {
+                    frame.close();
+                }
+            });
             return buffered;
         }
         if (!portraitMode || Build.VERSION.SDK_INT >= 36) {
@@ -1225,7 +1303,10 @@ public final class MainActivity extends Activity {
 
             @Override public void onSurfaceTextureUpdated(SurfaceTexture texture) {
                 if (outputSurface != view) return;
-                if (mousePointerView != null) mousePointerView.onSplitOutputFrame();
+                if (mousePointerView != null) {
+                    mousePointerView.onSplitOutputFrame();
+                    mousePointerView.onTextureOutputFrame();
+                }
                 if (transitionFramesRemaining > 0 && --transitionFramesRemaining == 0
                         && mousePointerView != null) {
                     mousePointerView.invalidate();
@@ -2194,8 +2275,8 @@ public final class MainActivity extends Activity {
                 float gLeft = grooveLeft();
                 float gRight = grooveRight();
                 float gHalfH = dp(3.8f);
-                float kHalfW = dp(dragging ? 17.5f : 16.5f);
-                float kHalfH = dp(dragging ? 11.2f : 10.5f);
+                float kHalfW = dp(16.5f);
+                float kHalfH = dp(10.5f);
                 float ratio = max <= 0 ? 0f : progress / (float) max;
                 float minX = thumbTravelLeft();
                 float maxX = thumbTravelRight();
@@ -2203,7 +2284,7 @@ public final class MainActivity extends Activity {
                 float kLeft = thumbCx - kHalfW;
                 float kRight = thumbCx + kHalfW;
                 float tuck = Math.max(0.5f, kHalfH - (float) Math.sqrt(Math.max(0f, kHalfH * kHalfH - gHalfH * gHalfH)));
-                boolean hasFill = thumbCx > gLeft + dp(2);
+                boolean hasFill = progress > 0 && ratio > 0.001f && thumbCx > gLeft + dp(2);
 
                 drawGlassSliderTrackSegment(canvas, t, gLeft, gRight, cy, gHalfH,
                         hasFill, thumbCx, gLeft - dp(2), kLeft + tuck);
@@ -2437,49 +2518,303 @@ public final class MainActivity extends Activity {
                 new LiquidGlassEngine.LiquidAuroraBackdropDrawable(true);
         private final LiquidGlassEngine.DropletThumbRenderer dropletThumbRenderer =
                 new LiquidGlassEngine.DropletThumbRenderer();
-        private static final SmartisanPalette ADAPTIVE_DARK_GLASS_PALETTE =
+        private final SmartisanPalette ADAPTIVE_LIGHT_GLASS_PALETTE =
+                new SmartisanPalette(false, true);
+        private final SmartisanPalette ADAPTIVE_DARK_GLASS_PALETTE =
                 new SmartisanPalette(true, true);
+        private final SmartisanPalette adaptiveBlendedPalette =
+                new SmartisanPalette(false, true);
+        private static final long BACKDROP_COPY_MIN_INTERVAL_MS = 14L;
+        private static final long BACKDROP_LUMA_SAMPLE_INTERVAL_MS = 140L;
+        private static final float LUMA_EMA_TAU_MS = 360f;
+        private static final float LUMA_ENTER_DARK_THRESHOLD = 0.41f;
+        private static final float LUMA_EXIT_DARK_THRESHOLD = 0.54f;
+        private static final long ADAPTIVE_ENTER_DARK_DWELL_MS = 160L;
+        private static final long ADAPTIVE_EXIT_DARK_DWELL_MS = 280L;
+        private static final long ADAPTIVE_SWITCH_COOLDOWN_MS = 1100L;
+        private static final long ADAPTIVE_TRANSITION_MS = 280L;
+        private static final long INITIAL_GLASS_WAIT_MAX_MS = 55L;
         private Bitmap glassBackdropBitmap;
-        private boolean glassBackdropIsDark;
+        private BufferedOutputView.BackdropFrame activeBackdropFrame;
+        private final java.util.ArrayDeque<BufferedOutputView.BackdropFrame> retiringBackdropFrames =
+                new java.util.ArrayDeque<>(4);
+        private Bitmap copyBackdropFront;
+        private Bitmap copyBackdropBack;
+        private boolean glassBackdropTargetDark;
         private boolean glassBackdropLumaReady;
+        private float smoothedBackdropLuma = 0.6f;
+        private long lastBackdropLumaUpdateAt;
+        private boolean glassBackdropCandidateValid;
+        private boolean glassBackdropCandidateDark;
+        private long glassBackdropCandidateSince;
+        private long lastAdaptiveSwitchCommittedAt;
+        private float adaptiveDarkProgress;
+        private float adaptiveDarkFrom;
+        private float adaptiveDarkTo;
+        private long adaptiveDarkAnimStartAt;
+        private boolean adaptiveDarkAnimating;
+        private boolean glassBackdropPrewarming;
+        private long initialGlassWaitStartAt;
+        private boolean initialGlassWaitExpired;
+        private int lastLumaCaptureHeight;
         private final RectF glassBackdropRect = new RectF();
         private final Rect glassCopySrcRect = new Rect();
         private boolean glassBackdropCaptureInFlight;
         private long lastGlassBackdropCaptureAt;
+        private long lastGlassBackdropLumaAt;
+        private final Runnable forceInitialGlassReveal = () -> {
+            initialGlassWaitExpired = true;
+            if (statusBarVisible || quickPanelVisible) invalidate();
+        };
+        private final Runnable flushRetiringBackdropFrames = this::closeAllRetiringBackdropFrames;
         private final Runnable refreshGlassBackdrop = new Runnable() {
             @Override public void run() {
-                SmartisanPalette t = activePanelTheme();
-                if (!t.glass || (!statusBarVisible && !quickPanelVisible)) {
+                if (!isQuickGlassEnabled() || (!statusBarVisible && !quickPanelVisible && !glassBackdropPrewarming)) {
                     clearGlassBackdrop();
                     return;
                 }
+                if (outputSurface instanceof BufferedOutputView) {
+                    syncBufferedBackdropSize();
+                    return;
+                }
                 requestGlassBackdropCapture(false);
-                handler.postDelayed(this, 85);
+                handler.postDelayed(this, 16);
             }
         };
 
-        private void scheduleGlassBackdropRefresh(boolean immediate) {
-            SmartisanPalette t = activePanelTheme();
-            if (!t.glass || (!statusBarVisible && !quickPanelVisible)) {
+        private boolean isQuickGlassEnabled() {
+            SmartisanPalette base = theme != null ? theme : SmartisanPalette.of(false);
+            return base.glass;
+        }
+
+        private int desiredBackdropCaptureHeight() {
+            float panelBottom = quickPanelVisible ? (statusBarHeight() + quickPanelHeight()) : statusBarHeight();
+            return Math.min(getHeight(), Math.max(16, (int) Math.ceil(panelBottom + panelDp(18f))));
+        }
+
+        private void syncBufferedBackdropSize() {
+            if (!(outputSurface instanceof BufferedOutputView buffered)) return;
+            if (!LiquidGlassEngine.isOpticalSupported() || !isQuickGlassEnabled()
+                    || (!statusBarVisible && !quickPanelVisible && !glassBackdropPrewarming)
+                    || captureBlockedDisplay || getWidth() <= 0 || getHeight() <= 0) {
+                buffered.setBackdropCaptureSize(0, 0);
+                return;
+            }
+            buffered.setBackdropCaptureSize(getWidth(), desiredBackdropCaptureHeight());
+        }
+
+        private void beginGlassBackdropPrewarm() {
+            if (glassBackdropPrewarming || statusBarVisible || quickPanelVisible) return;
+            if (!LiquidGlassEngine.isOpticalSupported() || !isQuickGlassEnabled() || captureBlockedDisplay) return;
+            glassBackdropPrewarming = true;
+            scheduleGlassBackdropRefresh(true);
+        }
+
+        private void cancelGlassBackdropPrewarm() {
+            if (!glassBackdropPrewarming) return;
+            glassBackdropPrewarming = false;
+            if (!statusBarVisible && !quickPanelVisible) {
                 clearGlassBackdrop();
+            }
+        }
+
+        private void scheduleGlassBackdropRefresh(boolean immediate) {
+            if (!isQuickGlassEnabled() || (!statusBarVisible && !quickPanelVisible && !glassBackdropPrewarming)) {
+                clearGlassBackdrop();
+                return;
+            }
+            if (outputSurface instanceof BufferedOutputView) {
+                handler.removeCallbacks(refreshGlassBackdrop);
+                syncBufferedBackdropSize();
                 return;
             }
             if (immediate) requestGlassBackdropCapture(true);
             handler.removeCallbacks(refreshGlassBackdrop);
-            handler.postDelayed(refreshGlassBackdrop, 85);
+            handler.postDelayed(refreshGlassBackdrop, 16);
+        }
+
+        private void onTextureOutputFrame() {
+            if (!LiquidGlassEngine.isOpticalSupported()) return;
+            if (!isQuickGlassEnabled() || (!statusBarVisible && !quickPanelVisible && !glassBackdropPrewarming)
+                    || captureBlockedDisplay) {
+                return;
+            }
+            if (!(outputSurface instanceof BufferedOutputView)) {
+                requestGlassBackdropCapture(false);
+            }
+        }
+
+        private void onGpuBackdropFrame(BufferedOutputView.BackdropFrame frame) {
+            if (mousePointerView != this || !LiquidGlassEngine.isOpticalSupported()
+                    || !isQuickGlassEnabled()
+                    || (!statusBarVisible && !quickPanelVisible && !glassBackdropPrewarming)
+                    || captureBlockedDisplay) {
+                frame.close();
+                return;
+            }
+            if (activeBackdropFrame != null) {
+                retiringBackdropFrames.addLast(activeBackdropFrame);
+                while (retiringBackdropFrames.size() > 1) {
+                    BufferedOutputView.BackdropFrame old = retiringBackdropFrames.pollFirst();
+                    if (old != null) old.close();
+                }
+            }
+            activeBackdropFrame = frame;
+            glassBackdropBitmap = frame.bitmap;
+            glassBackdropRect.set(0f, 0f, frame.captureWidth, frame.captureHeight);
+            if (frame.hasLuma) {
+                applyGlassBackdropLuminance(frame.effectiveLuma, frame.captureHeight);
+            }
+            handler.removeCallbacks(flushRetiringBackdropFrames);
+            handler.postDelayed(flushRetiringBackdropFrames, 120);
+            if (statusBarVisible || quickPanelVisible) {
+                invalidate();
+            }
+        }
+
+        private void closeAllRetiringBackdropFrames() {
+            while (!retiringBackdropFrames.isEmpty()) {
+                BufferedOutputView.BackdropFrame old = retiringBackdropFrames.pollFirst();
+                if (old != null) old.close();
+            }
         }
 
         private void clearGlassBackdrop() {
             handler.removeCallbacks(refreshGlassBackdrop);
+            handler.removeCallbacks(forceInitialGlassReveal);
+            glassBackdropPrewarming = false;
             glassBackdropLumaReady = false;
-            if (glassBackdropBitmap != null) {
-                glassBackdropBitmap.recycle();
-                glassBackdropBitmap = null;
+            glassBackdropTargetDark = false;
+            glassBackdropCandidateValid = false;
+            adaptiveDarkProgress = 0f;
+            adaptiveDarkFrom = 0f;
+            adaptiveDarkTo = 0f;
+            adaptiveDarkAnimating = false;
+            lastAdaptiveSwitchCommittedAt = 0L;
+            lastBackdropLumaUpdateAt = 0L;
+            lastGlassBackdropLumaAt = 0L;
+            lastLumaCaptureHeight = 0;
+            initialGlassWaitStartAt = 0L;
+            initialGlassWaitExpired = false;
+            if (outputSurface instanceof BufferedOutputView buffered) {
+                buffered.setBackdropCaptureSize(0, 0);
+            }
+            glassBackdropBitmap = null;
+            if (activeBackdropFrame != null) {
+                retiringBackdropFrames.addLast(activeBackdropFrame);
+                activeBackdropFrame = null;
+                handler.removeCallbacks(flushRetiringBackdropFrames);
+                handler.postDelayed(flushRetiringBackdropFrames, 120);
+            }
+            if (copyBackdropFront != null) {
+                copyBackdropFront.recycle();
+                copyBackdropFront = null;
+            }
+            if (copyBackdropBack != null) {
+                copyBackdropBack.recycle();
+                copyBackdropBack = null;
             }
         }
 
-        private void updateGlassBackdropLuminance(Bitmap bmp) {
+        private float currentAdaptiveDarkProgress(long now) {
+            if (!adaptiveDarkAnimating) return adaptiveDarkProgress;
+            long elapsed = now - adaptiveDarkAnimStartAt;
+            if (elapsed >= ADAPTIVE_TRANSITION_MS) {
+                adaptiveDarkProgress = adaptiveDarkTo;
+                adaptiveDarkAnimating = false;
+                return adaptiveDarkProgress;
+            }
+            float u = Math.max(0f, Math.min(1f, elapsed / (float) ADAPTIVE_TRANSITION_MS));
+            float eased = u < 0.5f
+                    ? 4f * u * u * u
+                    : 1f - (float) Math.pow(-2f * u + 2f, 3) / 2f;
+            adaptiveDarkProgress = adaptiveDarkFrom + (adaptiveDarkTo - adaptiveDarkFrom) * eased;
+            return adaptiveDarkProgress;
+        }
+
+        private void startAdaptiveDarkTransition(boolean targetDark, long now) {
+            float cur = currentAdaptiveDarkProgress(now);
+            adaptiveDarkFrom = cur;
+            adaptiveDarkTo = targetDark ? 1f : 0f;
+            if (Math.abs(adaptiveDarkTo - adaptiveDarkFrom) < 0.01f) {
+                adaptiveDarkProgress = adaptiveDarkTo;
+                adaptiveDarkAnimating = false;
+                return;
+            }
+            adaptiveDarkAnimStartAt = now;
+            adaptiveDarkAnimating = true;
+            lastAdaptiveSwitchCommittedAt = now;
+            if (statusBarVisible || quickPanelVisible) {
+                postInvalidateOnAnimation();
+            }
+        }
+
+        private void applyGlassBackdropLuminance(float effectiveLuma, int captureHeight) {
+            long now = android.os.SystemClock.uptimeMillis();
+            if (!glassBackdropLumaReady) {
+                smoothedBackdropLuma = effectiveLuma;
+                lastBackdropLumaUpdateAt = now;
+                lastLumaCaptureHeight = captureHeight;
+                glassBackdropTargetDark = effectiveLuma < 0.46f;
+                glassBackdropCandidateValid = false;
+                adaptiveDarkProgress = glassBackdropTargetDark ? 1f : 0f;
+                adaptiveDarkFrom = adaptiveDarkProgress;
+                adaptiveDarkTo = adaptiveDarkProgress;
+                adaptiveDarkAnimating = false;
+                lastAdaptiveSwitchCommittedAt = 0L;
+                glassBackdropLumaReady = true;
+                initialGlassWaitStartAt = 0L;
+                initialGlassWaitExpired = false;
+                handler.removeCallbacks(forceInitialGlassReveal);
+                return;
+            }
+
+            boolean sizeExpanded = captureHeight > lastLumaCaptureHeight + (int) panelDp(24f);
+            lastLumaCaptureHeight = captureHeight;
+            if (sizeExpanded) {
+                smoothedBackdropLuma = smoothedBackdropLuma * 0.35f + effectiveLuma * 0.65f;
+            } else {
+                long dt = Math.max(16L, Math.min(1000L, now - lastBackdropLumaUpdateAt));
+                float alpha = 1f - (float) Math.exp(-dt / LUMA_EMA_TAU_MS);
+                smoothedBackdropLuma += (effectiveLuma - smoothedBackdropLuma) * alpha;
+            }
+            lastBackdropLumaUpdateAt = now;
+
+            boolean desiredDark = glassBackdropTargetDark
+                    ? !(smoothedBackdropLuma > LUMA_EXIT_DARK_THRESHOLD)
+                    : (smoothedBackdropLuma < LUMA_ENTER_DARK_THRESHOLD);
+
+            if (desiredDark == glassBackdropTargetDark) {
+                glassBackdropCandidateValid = false;
+                return;
+            }
+
+            if (!glassBackdropCandidateValid || glassBackdropCandidateDark != desiredDark) {
+                glassBackdropCandidateValid = true;
+                glassBackdropCandidateDark = desiredDark;
+                glassBackdropCandidateSince = now;
+            }
+
+            long requiredDwell = sizeExpanded
+                    ? 0L
+                    : (desiredDark ? ADAPTIVE_ENTER_DARK_DWELL_MS : ADAPTIVE_EXIT_DARK_DWELL_MS);
+            boolean cooldownOk = lastAdaptiveSwitchCommittedAt == 0L
+                    || sizeExpanded
+                    || (now - lastAdaptiveSwitchCommittedAt >= ADAPTIVE_SWITCH_COOLDOWN_MS);
+            if (cooldownOk && (now - glassBackdropCandidateSince >= requiredDwell)) {
+                glassBackdropTargetDark = desiredDark;
+                glassBackdropCandidateValid = false;
+                startAdaptiveDarkTransition(desiredDark, now);
+            }
+        }
+
+        private void updateGlassBackdropLuminance(Bitmap bmp, int captureHeight) {
             if (bmp == null || bmp.isRecycled()) return;
+            long now = android.os.SystemClock.uptimeMillis();
+            if (glassBackdropLumaReady && now - lastGlassBackdropLumaAt < BACKDROP_LUMA_SAMPLE_INTERVAL_MS) {
+                return;
+            }
+            lastGlassBackdropLumaAt = now;
             int bw = bmp.getWidth();
             int bh = bmp.getHeight();
             if (bw <= 0 || bh <= 0) return;
@@ -2508,31 +2843,45 @@ public final class MainActivity extends Activity {
             if (totalCount == 0) return;
             float avgLuma = (float) (totalSum / totalCount);
             float leftLuma = leftCount > 0 ? (float) (leftSum / leftCount) : avgLuma;
-            float effectiveLuma = avgLuma * 0.55f + leftLuma * 0.45f;
-            if (!glassBackdropLumaReady) {
-                glassBackdropIsDark = effectiveLuma < 0.48f;
-                glassBackdropLumaReady = true;
-            } else if (glassBackdropIsDark) {
-                if (effectiveLuma > 0.54f) glassBackdropIsDark = false;
-            } else {
-                if (effectiveLuma < 0.42f) glassBackdropIsDark = true;
+            applyGlassBackdropLuminance(avgLuma * 0.55f + leftLuma * 0.45f, captureHeight);
+        }
+
+        private Bitmap obtainReusableCopyBitmap(int dstW, int dstH) {
+            Bitmap target = (copyBackdropBack != null && copyBackdropBack != glassBackdropBitmap)
+                    ? copyBackdropBack : copyBackdropFront;
+            if (target == glassBackdropBitmap) target = copyBackdropBack;
+            if (target == null || target.isRecycled()
+                    || target.getWidth() != dstW || target.getHeight() != dstH) {
+                if (target != null && target != glassBackdropBitmap) target.recycle();
+                target = Bitmap.createBitmap(dstW, dstH, Bitmap.Config.ARGB_8888);
             }
+            if (copyBackdropFront == null || copyBackdropFront == glassBackdropBitmap) {
+                if (copyBackdropBack != target) copyBackdropBack = target;
+            } else {
+                copyBackdropFront = target;
+            }
+            return target;
         }
 
         private void requestGlassBackdropCapture(boolean force) {
             if (!LiquidGlassEngine.isOpticalSupported()) return;
-            SmartisanPalette t = activePanelTheme();
-            if (!t.glass || (!statusBarVisible && !quickPanelVisible) || captureBlockedDisplay) return;
+            if (!isQuickGlassEnabled() || (!statusBarVisible && !quickPanelVisible && !glassBackdropPrewarming)
+                    || captureBlockedDisplay) {
+                return;
+            }
             View output = outputSurface;
+            if (output instanceof BufferedOutputView) {
+                syncBufferedBackdropSize();
+                return;
+            }
             if (glassBackdropCaptureInFlight || !isOutputAvailable(output) || getWidth() <= 0 || getHeight() <= 0) return;
             long now = android.os.SystemClock.uptimeMillis();
-            if (!force && now - lastGlassBackdropCaptureAt < 75) return;
+            if (!force && now - lastGlassBackdropCaptureAt < BACKDROP_COPY_MIN_INTERVAL_MS) return;
             int captureW = getWidth();
-            float panelBottom = quickPanelVisible ? (statusBarHeight() + quickPanelHeight()) : statusBarHeight();
-            int captureH = Math.min(getHeight(), Math.max(16, (int) Math.ceil(panelBottom + panelDp(18f))));
+            int captureH = desiredBackdropCaptureHeight();
             int dstW = Math.max(64, captureW / 3);
             int dstH = Math.max(16, captureH / 3);
-            Bitmap dst = Bitmap.createBitmap(dstW, dstH, Bitmap.Config.ARGB_8888);
+            Bitmap dst = obtainReusableCopyBitmap(dstW, dstH);
             glassCopySrcRect.set(0, 0, captureW, captureH);
             RectF fullBounds = new RectF(0f, 0f, captureW, captureH);
             Surface source = captureSurface(output);
@@ -2543,22 +2892,24 @@ public final class MainActivity extends Activity {
                     releaseOutputSurface(output, source);
                     glassBackdropCaptureInFlight = false;
                     if (result == PixelCopy.SUCCESS && mousePointerView == this
-                            && outputSurface == output && activePanelTheme().glass
-                            && (statusBarVisible || quickPanelVisible)) {
-                        Bitmap old = glassBackdropBitmap;
+                            && outputSurface == output && isQuickGlassEnabled()
+                            && (statusBarVisible || quickPanelVisible || glassBackdropPrewarming)) {
+                        if (glassBackdropBitmap == copyBackdropBack) {
+                            copyBackdropFront = dst;
+                        } else {
+                            copyBackdropBack = dst;
+                        }
                         glassBackdropBitmap = dst;
                         glassBackdropRect.set(fullBounds);
-                        updateGlassBackdropLuminance(dst);
-                        if (old != null && old != dst) old.recycle();
-                        invalidate();
-                    } else {
-                        dst.recycle();
+                        updateGlassBackdropLuminance(dst, captureH);
+                        if (statusBarVisible || quickPanelVisible) {
+                            invalidate();
+                        }
                     }
                 }, handler);
             } catch (RuntimeException e) {
                 releaseOutputSurface(output, source);
                 glassBackdropCaptureInFlight = false;
-                dst.recycle();
             }
         }
 
@@ -2570,6 +2921,7 @@ public final class MainActivity extends Activity {
 
         private final Runnable revealStatusBar = () -> {
             if (forwarding && pointerY <= statusBarRevealZone()) {
+                glassBackdropPrewarming = false;
                 statusBarVisible = true;
                 scheduleGlassBackdropRefresh(true);
                 invalidate();
@@ -3075,11 +3427,13 @@ public final class MainActivity extends Activity {
             if (virtualPointerY <= statusBarRevealZone()) {
                 handler.removeCallbacks(hideStatusBar);
                 if (!statusBarVisible) {
+                    beginGlassBackdropPrewarm();
                     handler.removeCallbacks(revealStatusBar);
                     handler.postDelayed(revealStatusBar, STATUS_BAR_DWELL_MS);
                 }
             } else {
                 handler.removeCallbacks(revealStatusBar);
+                cancelGlassBackdropPrewarm();
                 boolean insideVisiblePanel = quickPanelVisible
                         && virtualPointerY <= statusBarHeight() + quickPanelHeight();
                 boolean insideVisibleBar = statusBarVisible && virtualPointerY <= statusBarHeight();
@@ -4170,10 +4524,18 @@ public final class MainActivity extends Activity {
 
         private SmartisanPalette activePanelTheme() {
             SmartisanPalette base = theme != null ? theme : SmartisanPalette.of(false);
-            if (base.glass && !base.isDark && glassBackdropIsDark) {
+            if (!base.glass || base.isDark) {
+                return base;
+            }
+            float progress = currentAdaptiveDarkProgress(android.os.SystemClock.uptimeMillis());
+            if (progress <= 0.001f) {
+                return base;
+            }
+            if (progress >= 0.999f) {
                 return ADAPTIVE_DARK_GLASS_PALETTE;
             }
-            return base;
+            adaptiveBlendedPalette.setInterpolated(ADAPTIVE_LIGHT_GLASS_PALETTE, ADAPTIVE_DARK_GLASS_PALETTE, progress);
+            return adaptiveBlendedPalette;
         }
 
         private boolean isRegionDark(Bitmap bmp, RectF regionOnScreen) {
@@ -4215,28 +4577,36 @@ public final class MainActivity extends Activity {
         }
 
         private void drawSoftCardShadow(Canvas canvas, RectF bounds, float rx, boolean dark) {
+            drawSoftCardShadow(canvas, bounds, rx, dark ? 1f : 0f);
+        }
+
+        private void drawSoftCardShadow(Canvas canvas, RectF bounds, float rx, float darkFactor) {
             panelShadowPaint.setShader(null);
             panelShadowPaint.setStyle(Paint.Style.FILL);
-            panelShadowPaint.setColor(dark ? 0x26000000 : 0x10081426);
+            panelShadowPaint.setColor(LiquidGlassEngine.LiquidGlassParams.lerpColor(0x10081426, 0x26000000, darkFactor));
             panelRect.set(bounds.left - panelDp(2.5f), bounds.top + panelDp(3f),
                     bounds.right + panelDp(2.5f), bounds.bottom + panelDp(6.5f));
             canvas.drawRoundRect(panelRect, rx + panelDp(2f), rx + panelDp(2f), panelShadowPaint);
-            panelShadowPaint.setColor(dark ? 0x3e000000 : 0x1a081426);
+            panelShadowPaint.setColor(LiquidGlassEngine.LiquidGlassParams.lerpColor(0x1a081426, 0x3e000000, darkFactor));
             panelRect.set(bounds.left - panelDp(0.5f), bounds.top + panelDp(1f),
                     bounds.right + panelDp(0.5f), bounds.bottom + panelDp(2.5f));
             canvas.drawRoundRect(panelRect, rx + panelDp(0.5f), rx + panelDp(0.5f), panelShadowPaint);
         }
 
         private void applyGlassTextHalo(boolean glass, boolean dark) {
+            applyGlassTextHalo(glass, dark ? 1f : 0f);
+        }
+
+        private void applyGlassTextHalo(boolean glass, float darkFactor) {
             if (!glass) {
                 panelTextPaint.clearShadowLayer();
                 return;
             }
-            if (dark) {
-                panelTextPaint.setShadowLayer(panelDp(2.0f), 0f, panelDp(0.5f), 0x44000000);
-            } else {
-                panelTextPaint.setShadowLayer(panelDp(1.6f), 0f, panelDp(0.4f), 0x44ffffff);
-            }
+            panelTextPaint.setShadowLayer(
+                    panelDp(1.6f + 0.4f * darkFactor),
+                    0f,
+                    panelDp(0.4f + 0.1f * darkFactor),
+                    LiquidGlassEngine.LiquidGlassParams.lerpColor(0x44ffffff, 0x44000000, darkFactor));
         }
 
         private void drawSmartisanRect(Canvas canvas, float left, float top, float right, float bottom,
@@ -4270,19 +4640,27 @@ public final class MainActivity extends Activity {
             }
         }
 
+        private static final int[] SHADOW_LIGHT_GLASS = new int[]{0x22081426, 0x16081426, 0x0c081426, 0x05081426, 0x01081426, 0x00081426};
+        private static final int[] SHADOW_DARK_GLASS = new int[]{0x4e000000, 0x34000000, 0x1d000000, 0x0b000000, 0x03000000, 0x00000000};
+        private static final int[] SHADOW_LIGHT_FLAT = new int[]{0x24000000, 0x18000000, 0x0d000000, 0x06000000, 0x02000000, 0x00000000};
+        private static final int[] SHADOW_DARK_FLAT = new int[]{0x54000000, 0x38000000, 0x20000000, 0x0d000000, 0x03000000, 0x00000000};
+
         private void drawPanelElevationShadow(Canvas canvas, float width, float bottom,
                 SmartisanPalette t, boolean expandedPanel) {
             float shadowH = panelDp(expandedPanel ? 10.5f : 6.5f);
             float[] stops = new float[]{0.0f, 0.10f, 0.24f, 0.45f, 0.72f, 1.0f};
+            int[] lightArr = t.glass ? SHADOW_LIGHT_GLASS : SHADOW_LIGHT_FLAT;
+            int[] darkArr = t.glass ? SHADOW_DARK_GLASS : SHADOW_DARK_FLAT;
             int[] colors;
-            if (t.isDark) {
-                colors = t.glass
-                        ? new int[]{0x4e000000, 0x34000000, 0x1d000000, 0x0b000000, 0x03000000, 0x00000000}
-                        : new int[]{0x54000000, 0x38000000, 0x20000000, 0x0d000000, 0x03000000, 0x00000000};
+            if (t.darkFactor <= 0.001f) {
+                colors = lightArr;
+            } else if (t.darkFactor >= 0.999f) {
+                colors = darkArr;
             } else {
-                colors = t.glass
-                        ? new int[]{0x22081426, 0x16081426, 0x0c081426, 0x05081426, 0x01081426, 0x00081426}
-                        : new int[]{0x24000000, 0x18000000, 0x0d000000, 0x06000000, 0x02000000, 0x00000000};
+                colors = new int[lightArr.length];
+                for (int i = 0; i < colors.length; i++) {
+                    colors[i] = LiquidGlassEngine.LiquidGlassParams.lerpColor(lightArr[i], darkArr[i], t.darkFactor);
+                }
             }
             panelShadowPaint.setStyle(Paint.Style.FILL);
             panelShadowPaint.setColor(0xffffffff);
@@ -4296,14 +4674,15 @@ public final class MainActivity extends Activity {
                 float right, float bottom, float rx, int topColor, int bottomColor, int borderColor) {
             panelShadowPaint.setShader(null);
             panelShadowPaint.setStyle(Paint.Style.FILL);
-            panelShadowPaint.setColor(t.isDark ? 0x1a000000 : 0x0a081426);
+            panelShadowPaint.setColor(LiquidGlassEngine.LiquidGlassParams.lerpColor(0x0a081426, 0x1a000000, t.darkFactor));
             panelRect.set(left, top + panelDp(0.9f), right, bottom + panelDp(0.9f));
             canvas.drawRoundRect(panelRect, rx, rx, panelShadowPaint);
 
             drawSmartisanRect(canvas, left, top, right, bottom, rx, topColor, bottomColor, 0, 0);
             LiquidGlassEngine.drawCanvasSpecularOverlay(
                     thumbGlassNode, canvas, left, top, right, bottom, rx,
-                    t.isDark ? 0x62ffffff : 0xb8ffffff, borderColor, panelDp(1f));
+                    LiquidGlassEngine.LiquidGlassParams.lerpColor(0xb8ffffff, 0x62ffffff, t.darkFactor),
+                    borderColor, panelDp(1f));
         }
 
         private void drawGlassCanvasTrackSegment(Canvas canvas, SmartisanPalette t,
@@ -4317,7 +4696,8 @@ public final class MainActivity extends Activity {
             if (hasFill && thumbCx > gLeft) {
                 drawSmartisanRect(canvas, gLeft, centerY - gHalfH,
                         Math.min(gRight, thumbCx), centerY + gHalfH, gHalfH,
-                        t.isDark ? 0xff4c96ff : 0xff4088f5, t.accentBlue, 0, 0);
+                        LiquidGlassEngine.LiquidGlassParams.lerpColor(0xff4088f5, 0xff4c96ff, t.darkFactor),
+                        t.accentBlue, 0, 0);
             }
             canvas.restore();
         }
@@ -4331,17 +4711,13 @@ public final class MainActivity extends Activity {
                 float gHalfH = compact ? panelDp(3.0f) : panelDp(3.6f);
                 float kHalfW = compact ? panelDp(11.5f) : panelDp(15.0f);
                 float kHalfH = compact ? panelDp(7.5f) : panelDp(9.5f);
-                if (active) {
-                    kHalfW += panelDp(1.2f);
-                    kHalfH += panelDp(0.8f);
-                }
                 float travelLeft = gLeft + kHalfW * 0.72f;
                 float travelRight = Math.max(travelLeft + 1f, gRight - kHalfW * 0.72f);
                 float thumbCx = travelLeft + (travelRight - travelLeft) * clampedRatio;
                 float kLeft = thumbCx - kHalfW;
                 float kRight = thumbCx + kHalfW;
                 float tuck = Math.max(0.5f, kHalfH - (float) Math.sqrt(Math.max(0f, kHalfH * kHalfH - gHalfH * gHalfH)));
-                boolean hasFill = thumbCx > gLeft + panelDp(2);
+                boolean hasFill = clampedRatio > 0.001f && thumbCx > gLeft + panelDp(2);
 
                 drawGlassCanvasTrackSegment(canvas, t, gLeft, gRight, centerY, gHalfH,
                         hasFill, thumbCx, gLeft - panelDp(2), kLeft + tuck);
@@ -4351,7 +4727,7 @@ public final class MainActivity extends Activity {
                 dropletThumbRenderer.draw(
                         canvas, thumbCx, centerY, kHalfW, kHalfH,
                         gLeft, gRight, gHalfH,
-                        hasFill, thumbCx, t.isDark, active, panelDp(1f));
+                        hasFill, thumbCx, t.darkFactor, active, panelDp(1f));
                 return;
             }
 
@@ -4422,9 +4798,9 @@ public final class MainActivity extends Activity {
                 float cx = checked ? right - panelDp(11) : left + panelDp(11);
                 panelShadowPaint.setShader(null);
                 panelShadowPaint.setStyle(Paint.Style.FILL);
-                panelShadowPaint.setColor(t.isDark ? 0x20000000 : 0x0e081426);
+                panelShadowPaint.setColor(LiquidGlassEngine.LiquidGlassParams.lerpColor(0x0e081426, 0x20000000, t.darkFactor));
                 canvas.drawCircle(cx, centerY + panelDp(1.2f), knobR + panelDp(0.8f), panelShadowPaint);
-                panelShadowPaint.setColor(t.isDark ? 0x34000000 : 0x18081426);
+                panelShadowPaint.setColor(LiquidGlassEngine.LiquidGlassParams.lerpColor(0x18081426, 0x34000000, t.darkFactor));
                 canvas.drawCircle(cx, centerY + panelDp(0.6f), knobR + panelDp(0.2f), panelShadowPaint);
 
                 panelPaint.setColor(0xffffffff);
@@ -4434,7 +4810,8 @@ public final class MainActivity extends Activity {
                 panelPaint.setShader(null);
                 LiquidGlassEngine.drawCanvasSpecularOverlay(
                         thumbGlassNode, canvas, cx - knobR, centerY - knobR, cx + knobR, centerY + knobR,
-                        knobR, t.isDark ? 0x90ffffff : 0xf0ffffff, t.sliderThumbBorder, panelDp(1f));
+                        knobR, LiquidGlassEngine.LiquidGlassParams.lerpColor(0xf0ffffff, 0x90ffffff, t.darkFactor),
+                        t.sliderThumbBorder, panelDp(1f));
                 return;
             }
             drawSmartisanRect(canvas, left, centerY - halfH, right, centerY + halfH, halfH,
@@ -4460,13 +4837,29 @@ public final class MainActivity extends Activity {
         }
 
         private void drawQuickUi(Canvas canvas) {
+            SmartisanPalette base = theme != null ? theme : SmartisanPalette.of(false);
+            if (base.glass && !base.isDark && !captureBlockedDisplay
+                    && (!glassBackdropLumaReady || glassBackdropBitmap == null)
+                    && !initialGlassWaitExpired) {
+                if (initialGlassWaitStartAt == 0L) {
+                    initialGlassWaitStartAt = android.os.SystemClock.uptimeMillis();
+                    handler.removeCallbacks(forceInitialGlassReveal);
+                    handler.postDelayed(forceInitialGlassReveal, INITIAL_GLASS_WAIT_MAX_MS);
+                }
+                scheduleGlassBackdropRefresh(true);
+                return;
+            }
             SmartisanPalette t = activePanelTheme();
+            if (adaptiveDarkAnimating) {
+                postInvalidateOnAnimation();
+            }
             float width = getWidth();
             float barHeight = statusBarHeight();
             float oneDp = Math.max(1f, panelDp(1));
 
-            if (t.glass && glassBackdropBitmap == null && !glassBackdropCaptureInFlight) {
-                requestGlassBackdropCapture(true);
+            if (t.glass && (glassBackdropBitmap == null
+                    || glassBackdropRect.height() + 1f < desiredBackdropCaptureHeight())) {
+                scheduleGlassBackdropRefresh(true);
             }
 
             if (quickPanelVisible) {
@@ -4478,7 +4871,7 @@ public final class MainActivity extends Activity {
                             canvas, glassBackdropBitmap, glassBackdropRect,
                             0f, 0f, width, bottom,
                             LiquidGlassEngine.sheetBottomRadii(0f),
-                            LiquidGlassEngine.LiquidGlassParams.externalPanel(t.isDark),
+                            LiquidGlassEngine.LiquidGlassParams.externalPanel(t.darkFactor),
                             panelDp(1f), pointerX, pointerY, pointerVisible && forwarding);
                     panelPaint.setShader(null);
                     panelPaint.setStyle(Paint.Style.FILL);
@@ -4510,7 +4903,7 @@ public final class MainActivity extends Activity {
                 panelTextPaint.setColor(t.textSecondary);
                 panelTextPaint.setTextSize(panelDp(13));
                 panelTextPaint.setTextAlign(Paint.Align.LEFT);
-                applyGlassTextHalo(t.glass, t.isDark);
+                applyGlassTextHalo(t.glass, t.darkFactor);
                 canvas.drawText("DPI", panelEdgeMargin(), controlsCenterY + panelDp(5), panelTextPaint);
                 panelTextPaint.clearShadowLayer();
 
@@ -4631,7 +5024,7 @@ public final class MainActivity extends Activity {
                 panelTextPaint.setTextAlign(Paint.Align.LEFT);
                 panelTextPaint.setColor(t.textPrimary);
                 String compatLabel = "主屏 DPI 同步 · 当前应用";
-                applyGlassTextHalo(t.glass, t.isDark);
+                applyGlassTextHalo(t.glass, t.darkFactor);
                 canvas.drawText(compatLabel, panelEdgeMargin(), compatY - panelDp(2), panelTextPaint);
                 panelTextPaint.setTextSize(panelDp(10));
                 panelTextPaint.setColor(t.textMuted);
@@ -4660,9 +5053,11 @@ public final class MainActivity extends Activity {
                     float top = tileTop + row * (tileHeight + gap);
                     boolean pressedTile = panelPointerDown && panelPressedControl == PANEL_APP_BASE + i;
                     int tileTopColor = pressedTile ? t.btnPressedTop
-                            : (t.glass ? (t.isDark ? 0x2affffff : 0xa8ffffff) : (t.isDark ? t.cardBg : 0xfffafafb));
+                            : (t.glass ? LiquidGlassEngine.LiquidGlassParams.lerpColor(0xa8ffffff, 0x2affffff, t.darkFactor)
+                                    : (t.isDark ? t.cardBg : 0xfffafafb));
                     int tileBotColor = pressedTile ? t.btnPressedBottom
-                            : (t.glass ? (t.isDark ? 0x18ffffff : 0x80f0f5fc) : (t.isDark ? 0xff2f3237 : 0xfff4f5f7));
+                            : (t.glass ? LiquidGlassEngine.LiquidGlassParams.lerpColor(0x80f0f5fc, 0x18ffffff, t.darkFactor)
+                                    : (t.isDark ? 0xff2f3237 : 0xfff4f5f7));
                     if (t.glass) {
                         drawGlassControlRect(canvas, t, left, top, left + tileWidth, top + tileHeight,
                                 panelDp(11), tileTopColor, tileBotColor, t.cardBorder);
@@ -4703,7 +5098,7 @@ public final class MainActivity extends Activity {
                                 canvas, glassBackdropBitmap, glassBackdropRect,
                                 0f, 0f, width, barHeight,
                                 LiquidGlassEngine.sheetBottomRadii(0f),
-                                LiquidGlassEngine.LiquidGlassParams.externalPanel(t.isDark),
+                                LiquidGlassEngine.LiquidGlassParams.externalPanel(t.darkFactor),
                                 panelDp(1f), pointerX, pointerY, pointerVisible && forwarding);
                     } else {
                         drawSmartisanRect(canvas, 0, 0, width, barHeight, 0f,
@@ -4726,7 +5121,7 @@ public final class MainActivity extends Activity {
                 Paint.FontMetrics metrics = panelTextPaint.getFontMetrics();
                 float infoCenter = barHeight / 2f;
                 float baseline = infoCenter - (metrics.ascent + metrics.descent) / 2f;
-                applyGlassTextHalo(t.glass, t.isDark);
+                applyGlassTextHalo(t.glass, t.darkFactor);
                 canvas.drawText(layout.clockText, layout.clockX, baseline, panelTextPaint);
                 if (layout.batteryText != null) {
                     canvas.drawText(layout.batteryText, layout.batteryX, baseline, panelTextPaint);
@@ -4735,7 +5130,9 @@ public final class MainActivity extends Activity {
                 if (layout.powerIconCenterX >= 0f) {
                     boolean charging = batteryStatus == BatteryManager.BATTERY_STATUS_CHARGING;
                     int iconRes = charging ? R.drawable.ic_status_charging : R.drawable.ic_status_plugged;
-                    int iconTint = charging ? (t.isDark ? 0xff4ade80 : 0xff1f9d55) : t.textSecondary;
+                    int iconTint = charging
+                            ? LiquidGlassEngine.LiquidGlassParams.lerpColor(0xff1f9d55, 0xff4ade80, t.darkFactor)
+                            : t.textSecondary;
                     drawPanelVectorIcon(canvas, iconRes, layout.powerIconCenterX, infoCenter,
                             panelDp(POWER_ICON_WIDTH_DP), panelDp(POWER_ICON_HEIGHT_DP), iconTint);
                 }
@@ -4752,8 +5149,11 @@ public final class MainActivity extends Activity {
 
                 float itemSize = panelDp(STATUS_ITEM_SIZE_DP);
                 float pitch = panelDp(STATUS_ITEM_PITCH_DP);
-                int pillTopColor = t.glass ? (t.isDark ? 0x2effffff : 0xa4ffffff) : t.cardBg;
-                int pillBotColor = t.glass ? (t.isDark ? 0x1affffff : 0x7cf0f5fc)
+                int pillTopColor = t.glass
+                        ? LiquidGlassEngine.LiquidGlassParams.lerpColor(0xa4ffffff, 0x2effffff, t.darkFactor)
+                        : t.cardBg;
+                int pillBotColor = t.glass
+                        ? LiquidGlassEngine.LiquidGlassParams.lerpColor(0x7cf0f5fc, 0x1affffff, t.darkFactor)
                         : (t.isDark ? 0xff2d3035 : 0xfff5f6f8);
                 for (int i = 0; i < layout.apps.size(); i++) {
                     RecentVirtualTask task = layout.apps.get(i);
@@ -5552,7 +5952,9 @@ public final class MainActivity extends Activity {
         @Override
         protected void onDetachedFromWindow() {
             handler.removeCallbacks(delayedRecentTaskRefresh);
+            handler.removeCallbacks(flushRetiringBackdropFrames);
             clearGlassBackdrop();
+            closeAllRetiringBackdropFrames();
             finishSplitLayoutChange();
             super.onDetachedFromWindow();
         }
@@ -5601,14 +6003,14 @@ public final class MainActivity extends Activity {
                 RectF cluster = clusters[side];
                 // getSplitPackages() already returns visual order: 0 = left/top pane.
                 String packageName = side == 0 ? splitFirstPackage : splitSecondPackage;
-                drawSoftCardShadow(canvas, cluster, clusterRx, t.isDark);
+                drawSoftCardShadow(canvas, cluster, clusterRx, t.darkFactor);
 
                 if (t.glass) {
                     drawGlassControlRect(canvas, t, cluster.left, cluster.top, cluster.right, cluster.bottom,
                             clusterRx,
-                            t.isDark ? 0xbc18202c : 0xdcffffff,
-                            t.isDark ? 0xaa111722 : 0xc4f2f6fc,
-                            t.isDark ? 0x3c000000 : 0x1e000000);
+                            LiquidGlassEngine.LiquidGlassParams.lerpColor(0xdcffffff, 0xbc18202c, t.darkFactor),
+                            LiquidGlassEngine.LiquidGlassParams.lerpColor(0xc4f2f6fc, 0xaa111722, t.darkFactor),
+                            LiquidGlassEngine.LiquidGlassParams.lerpColor(0x1e000000, 0x3c000000, t.darkFactor));
                 } else {
                     drawSmartisanRect(canvas, cluster.left, cluster.top, cluster.right, cluster.bottom,
                             clusterRx, t.btnTop, t.btnBottom, t.btnBorder, 0);
@@ -5944,7 +6346,11 @@ public final class MainActivity extends Activity {
             }
             if (splitActive) drawSplitUi(canvas);
             if (splitKillMenuVisible) drawSplitKillMenu(canvas);
-            if (statusBarVisible || quickPanelVisible) drawQuickUi(canvas);
+            if (statusBarVisible || quickPanelVisible) {
+                drawQuickUi(canvas);
+            } else if (!glassBackdropPrewarming && (glassBackdropBitmap != null || glassBackdropLumaReady)) {
+                clearGlassBackdrop();
+            }
             drawScreenshotPreview(canvas);
             if (!forwarding || !pointerVisible) return;
             canvas.save();

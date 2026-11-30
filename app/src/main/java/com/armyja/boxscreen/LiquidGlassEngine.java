@@ -97,18 +97,51 @@ final class LiquidGlassEngine {
             this.dockRight = dockRight;
         }
 
+        static int lerpColor(int a, int b, float t) {
+            if (t <= 0.001f) return a;
+            if (t >= 0.999f) return b;
+            float inv = 1f - t;
+            int aa = (a >>> 24) & 0xff;
+            int ar = (a >>> 16) & 0xff;
+            int ag = (a >>> 8) & 0xff;
+            int ab = a & 0xff;
+            int ba = (b >>> 24) & 0xff;
+            int br = (b >>> 16) & 0xff;
+            int bg = (b >>> 8) & 0xff;
+            int bb = b & 0xff;
+            return (Math.round(aa * inv + ba * t) << 24)
+                    | (Math.round(ar * inv + br * t) << 16)
+                    | (Math.round(ag * inv + bg * t) << 8)
+                    | Math.round(ab * inv + bb * t);
+        }
+
+        private static final LiquidGlassParams EXTERNAL_PANEL_LIGHT = new LiquidGlassParams(
+                6.5f, 0.88f, 0.65f, 0.0f, 0.24f,
+                0x18000000,
+                0xcbf7fbff, 0xbeeaf1fa, 0xb8ffffff,
+                true, true, true);
+
+        private static final LiquidGlassParams EXTERNAL_PANEL_DARK = new LiquidGlassParams(
+                6.5f, 0.88f, 0.65f, 1.0f, 0.58f,
+                0x32000000,
+                0xc8121822, 0xd40c1118, 0x55ffffff,
+                true, true, true);
+
         static LiquidGlassParams externalPanel(boolean dark) {
-            if (dark) {
-                return new LiquidGlassParams(
-                        6.5f, 0.88f, 0.65f, 1.0f, 0.58f,
-                        0x32000000,
-                        0xc8121822, 0xd40c1118, 0x55ffffff,
-                        true, true, true);
-            }
+            return dark ? EXTERNAL_PANEL_DARK : EXTERNAL_PANEL_LIGHT;
+        }
+
+        static LiquidGlassParams externalPanel(float darkFactor) {
+            if (darkFactor <= 0.001f) return EXTERNAL_PANEL_LIGHT;
+            if (darkFactor >= 0.999f) return EXTERNAL_PANEL_DARK;
+            float t = Math.max(0f, Math.min(1f, darkFactor));
             return new LiquidGlassParams(
-                    6.5f, 0.88f, 0.65f, 0.0f, 0.24f,
-                    0x18000000,
-                    0xcbf7fbff, 0xbeeaf1fa, 0xb8ffffff,
+                    6.5f, 0.88f, 0.65f, t,
+                    0.24f + (0.58f - 0.24f) * t,
+                    lerpColor(0x18000000, 0x32000000, t),
+                    lerpColor(0xcbf7fbff, 0xc8121822, t),
+                    lerpColor(0xbeeaf1fa, 0xd40c1118, t),
+                    lerpColor(0xb8ffffff, 0x55ffffff, t),
                     true, true, true);
         }
 
@@ -512,7 +545,26 @@ final class LiquidGlassEngine {
                 boolean darkMode,
                 boolean active,
                 float densityScale) {
+            draw(canvas, thumbCx, centerY, kHalfW, kHalfH, trackLeft, trackRight, trackHalfH,
+                    hasActiveFill, fillEndX, darkMode ? 1.0f : 0.0f, active, densityScale);
+        }
+
+        void draw(
+                Canvas canvas,
+                float thumbCx,
+                float centerY,
+                float kHalfW,
+                float kHalfH,
+                float trackLeft,
+                float trackRight,
+                float trackHalfH,
+                boolean hasActiveFill,
+                float fillEndX,
+                float darkFactor,
+                boolean active,
+                float densityScale) {
             if (kHalfW <= 1f || kHalfH <= 1f) return;
+            float clampedDark = Math.max(0f, Math.min(1f, darkFactor));
             float scale = Math.max(0.5f, densityScale);
             if (isOpticalSupported() && canvas.isHardwareAccelerated()) {
                 if (shaderHolder == null) shaderHolder = Api33.createDropletHolder();
@@ -520,42 +572,36 @@ final class LiquidGlassEngine {
                         shaderHolder, canvas, paint,
                         thumbCx, centerY, kHalfW, kHalfH,
                         trackLeft, trackRight, trackHalfH,
-                        hasActiveFill, fillEndX, darkMode, active, scale)) {
+                        hasActiveFill, fillEndX, clampedDark, active, scale)) {
                     return;
                 }
             }
 
-            // API 29-32 translucent water-droplet fallback
+            // API 29-32 frosted glass thumb fallback (consistent appearance at rest and while dragging)
             float radius = kHalfH;
             rect.set(thumbCx - kHalfW - scale * 0.4f, centerY - kHalfH + scale * 1.4f,
                     thumbCx + kHalfW + scale * 0.4f, centerY + kHalfH + scale * 1.4f);
             paint.setShader(null);
             paint.setStyle(Paint.Style.FILL);
-            paint.setColor(darkMode ? 0x36000000 : 0x18081426);
+            paint.setColor(LiquidGlassParams.lerpColor(0x1a081426, 0x38000000, clampedDark));
             canvas.drawRoundRect(rect, radius, radius, paint);
 
             rect.set(thumbCx - kHalfW, centerY - kHalfH, thumbCx + kHalfW, centerY + kHalfH);
             paint.setColor(0xffffffff);
+            int restTop = LiquidGlassParams.lerpColor(0xf7fbfdff, 0xeff2f7ff, clampedDark);
+            int restBot = LiquidGlassParams.lerpColor(0xe6e0e9f5, 0xd8c8d4e6, clampedDark);
             paint.setShader(new LinearGradient(rect.left, rect.top, rect.right * 0.35f + rect.left * 0.65f, rect.bottom,
-                    darkMode ? 0x628098b8 : 0x72ffffff,
-                    darkMode ? 0x36364860 : 0x42eaf2fc,
+                    restTop,
+                    restBot,
                     Shader.TileMode.CLAMP));
             canvas.drawRoundRect(rect, radius, radius, paint);
             paint.setShader(null);
 
-            if (hasActiveFill && fillEndX > trackLeft) {
-                paint.setShader(new RadialGradient(
-                        thumbCx - kHalfW * 0.1f, centerY, Math.max(radius, 4f),
-                        darkMode ? 0x664c96ff : 0x662875ed, 0x002875ed, Shader.TileMode.CLAMP));
-                canvas.drawRoundRect(rect, radius, radius, paint);
-                paint.setShader(null);
-            }
-
             paint.setStyle(Paint.Style.STROKE);
             paint.setStrokeWidth(Math.max(1f, scale * 0.85f));
             paint.setShader(new LinearGradient(rect.left, rect.top, rect.right, rect.bottom,
-                    darkMode ? 0x88ffffff : 0xd8ffffff,
-                    darkMode ? 0x32ffffff : 0x48a8b8ce,
+                    LiquidGlassParams.lerpColor(0xd8ffffff, 0x98ffffff, clampedDark),
+                    LiquidGlassParams.lerpColor(0x3a8ca0bc, 0x36ffffff, clampedDark),
                     Shader.TileMode.CLAMP));
             canvas.drawRoundRect(rect, radius, radius, paint);
             paint.setShader(null);
@@ -851,14 +897,38 @@ final class LiquidGlassEngine {
                 + "    float2 centeredCoord = (coord + offset) - halfSize;\n"
                 + "    float radius = clamp(radiusAt(centeredCoord, cornerRadii), 0.0, min(halfSize.x, halfSize.y));\n"
                 + "    float sd = sdRoundedRect(centeredCoord, halfSize, radius);\n"
+                + "    float bevel = max(min(min(halfSize.x, halfSize.y) * 0.48, 19.0 * scale), 0.001);\n"
+                + "    float edge = clamp(1.0 + sd / bevel, 0.0, 1.0);\n"
+                + "    float2 maxUV = max(viewSize - float2(0.5), float2(1.0));\n"
+                + "    if (edge <= 0.001 && faceMagnify < 0.5) {\n"
+                + "        half3 c = content.eval(clamp(coord, float2(0.5), maxUV)).rgb;\n"
+                + "        half luma = dot(c, half3(0.2126, 0.7152, 0.0722));\n"
+                + "        c = mix(half3(luma), c, half(1.12));\n"
+                + "        half3 tint = mix(half3(0.97, 0.985, 1.0), half3(0.07, 0.10, 0.15), half(darkMode));\n"
+                + "        float lightTint = mix(tintAlpha, min(tintAlpha + 0.44, 0.72), smoothstep(0.55, 0.08, float(luma)));\n"
+                + "        float darkTint = mix(min(tintAlpha, 0.30), max(tintAlpha, 0.60), smoothstep(0.38, 0.86, float(luma)));\n"
+                + "        float localTint = mix(lightTint, darkTint, clamp(darkMode, 0.0, 1.0));\n"
+                + "        c = mix(c, tint, half(localTint));\n"
+                + "        float2 baseLight = float2(-0.47, -0.88);\n"
+                + "        float2 light = (hasPointer > 0.5)\n"
+                + "            ? safeNormalize(baseLight + clamp((pointerLocal - halfSize) / max(halfSize, float2(1.0)), float2(-1.0), float2(1.0)) * 0.14, baseLight)\n"
+                + "            : baseLight;\n"
+                + "        float2 face = centeredCoord / halfSize;\n"
+                + "        float broadRefl = exp(-pow((face.x * 0.55 - face.y * 0.8 - light.x * 0.4) * 1.6, 2.0));\n"
+                + "        half3 ambient = content.eval(clamp(float2(viewSize.x * 0.25, viewSize.y * 0.25), float2(0.5), maxUV)).rgb;\n"
+                + "        c = mix(c, clamp(ambient + half3(0.14), half3(0.0), half3(1.0)), half(broadRefl * 0.05));\n"
+                + "        if (hasPointer > 0.5) {\n"
+                + "            float glint = exp(-length((coord - pointerLocal) / (float2(180.0, 150.0) * scale)) * 2.0);\n"
+                + "            c += half3(glint * 0.028);\n"
+                + "        }\n"
+                + "        return half4(clamp(c, half3(0.0), half3(1.0)), 1.0);\n"
+                + "    }\n"
                 + "    float eps = max(0.7 * scale, 0.5);\n"
                 + "    float sdX1 = sdRoundedRect(centeredCoord + float2(eps, 0.0), halfSize, clamp(radiusAt(centeredCoord + float2(eps, 0.0), cornerRadii), 0.0, min(halfSize.x, halfSize.y)));\n"
                 + "    float sdX0 = sdRoundedRect(centeredCoord - float2(eps, 0.0), halfSize, clamp(radiusAt(centeredCoord - float2(eps, 0.0), cornerRadii), 0.0, min(halfSize.x, halfSize.y)));\n"
                 + "    float sdY1 = sdRoundedRect(centeredCoord + float2(0.0, eps), halfSize, clamp(radiusAt(centeredCoord + float2(0.0, eps), cornerRadii), 0.0, min(halfSize.x, halfSize.y)));\n"
                 + "    float sdY0 = sdRoundedRect(centeredCoord - float2(0.0, eps), halfSize, clamp(radiusAt(centeredCoord - float2(0.0, eps), cornerRadii), 0.0, min(halfSize.x, halfSize.y)));\n"
                 + "    float2 n2 = safeNormalize(float2(sdX1 - sdX0, sdY1 - sdY0), float2(0.0, 1.0));\n"
-                + "    float bevel = max(min(min(halfSize.x, halfSize.y) * 0.48, 19.0 * scale), 0.001);\n"
-                + "    float edge = clamp(1.0 + sd / bevel, 0.0, 1.0);\n"
                 + "    float slope = pow(edge, 1.65) * 0.94;\n"
                 + "    float2 faceNormal = clamp(centeredCoord / halfSize, float2(-1.0), float2(1.0)) * 0.045 * (1.0 - edge) * faceMagnify;\n"
                 + "    float2 normalXY = n2 * slope + faceNormal;\n"
@@ -866,10 +936,9 @@ final class LiquidGlassEngine {
                 + "    float3 ray = snellRefract(float3(0.0, 0.0, -1.0), normal, 1.0 / 1.45);\n"
                 + "    float thickness = (18.0 + refraction * 57.0) * scale;\n"
                 + "    float2 disp = ray.xy / max(-ray.z, 0.05) * thickness * refraction - centeredCoord * 0.016 * refraction * faceMagnify;\n"
-                + "    float2 maxUV = max(viewSize - float2(0.5), float2(1.0));\n"
                 + "    float2 at = clamp(coord + disp, float2(0.5), maxUV);\n"
                 + "    half3 c = content.eval(at).rgb;\n"
-                + "    if (dispersion > 0.001) {\n"
+                + "    if (dispersion > 0.001 && edge > 0.015) {\n"
                 + "        float2 split = n2 * pow(edge, 2.8) * dispersion * 2.6 * scale;\n"
                 + "        c.r += (content.eval(clamp(at + split, float2(0.5), maxUV)).r - c.r) * half(0.8);\n"
                 + "        c.b += (content.eval(clamp(at - split, float2(0.5), maxUV)).b - c.b) * half(0.8);\n"
@@ -877,12 +946,9 @@ final class LiquidGlassEngine {
                 + "    half luma = dot(c, half3(0.2126, 0.7152, 0.0722));\n"
                 + "    c = mix(half3(luma), c, half(1.12));\n"
                 + "    half3 tint = mix(half3(0.97, 0.985, 1.0), half3(0.07, 0.10, 0.15), half(darkMode));\n"
-                + "    float localTint;\n"
-                + "    if (darkMode < 0.5) {\n"
-                + "        localTint = mix(tintAlpha, min(tintAlpha + 0.44, 0.72), smoothstep(0.55, 0.08, float(luma)));\n"
-                + "    } else {\n"
-                + "        localTint = mix(min(tintAlpha, 0.30), max(tintAlpha, 0.60), smoothstep(0.38, 0.86, float(luma)));\n"
-                + "    }\n"
+                + "    float lightTint = mix(tintAlpha, min(tintAlpha + 0.44, 0.72), smoothstep(0.55, 0.08, float(luma)));\n"
+                + "    float darkTint = mix(min(tintAlpha, 0.30), max(tintAlpha, 0.60), smoothstep(0.38, 0.86, float(luma)));\n"
+                + "    float localTint = mix(lightTint, darkTint, clamp(darkMode, 0.0, 1.0));\n"
                 + "    c = mix(c, tint, half(localTint));\n"
                 + "    float fresnel = 0.04 + 0.96 * pow(1.0 - normal.z, 5.0);\n"
                 + "    half3 env = content.eval(clamp(coord + n2 * 34.0 * scale, float2(0.5), maxUV)).rgb;\n"
@@ -993,8 +1059,8 @@ final class LiquidGlassEngine {
                 + "    float2 deltaSh = (p - float2(0.0, 1.55 * scale)) - float2(clamp(p.x, -spineX, spineX), 0.0);\n"
                 + "    float sdSh = length(deltaSh) - radius;\n"
                 + "    float sh = clamp(\n"
-                + "        exp(-max(sdSh, 0.0) / (1.25 * scale)) * (darkMode > 0.5 ? 0.32 : 0.15)\n"
-                + "        + exp(-max(sdSh, 0.0) / (3.8 * scale)) * (darkMode > 0.5 ? 0.20 : 0.08),\n"
+                + "        exp(-max(sdSh, 0.0) / (1.25 * scale)) * mix(0.15, 0.32, darkMode)\n"
+                + "        + exp(-max(sdSh, 0.0) / (3.8 * scale)) * mix(0.08, 0.20, darkMode),\n"
                 + "        0.0, 0.50) * smoothstep(5.8 * scale, 1.8 * scale, max(sdSh, 0.0));\n"
                 + "    half4 shadowPremul = half4(half(0.02 * sh), half(0.05 * sh), half(0.12 * sh), half(sh));\n"
                 + "    float2 nXY = radial * 0.82;\n"
@@ -1002,37 +1068,36 @@ final class LiquidGlassEngine {
                 + "    float3 ray = snellRefract(float3(0.0, 0.0, -1.0), N, 0.75);\n"
                 + "    float heightAboveTrack = radius * (0.35 + 0.75 * h);\n"
                 + "    float2 refractedP = p + (ray.xy / max(-ray.z, 0.25)) * heightAboveTrack;\n"
-                + "    float radiusT = max((trackBounds.w - trackBounds.y) * 0.5, 0.5);\n"
-                + "    float2 split = radial * pow(r, 2.4) * 0.75 * scale;\n"
-                + "    float covR = trackCov(refractedP + split, trackBounds, radiusT, scale);\n"
-                + "    float covG = trackCov(refractedP, trackBounds, radiusT, scale);\n"
-                + "    float covB = trackCov(refractedP - split, trackBounds, radiusT, scale);\n"
-                + "    float activeMask = (hasActiveFill > 0.5) ? smoothstep(fillEndX + 0.65 * scale, fillEndX - 0.65 * scale, refractedP.x) : 0.0;\n"
-                + "    float3 inactiveRgb = mix(float3(0.62, 0.68, 0.76), float3(0.75, 0.81, 0.89), darkMode);\n"
-                + "    float3 activeRgb = mix(float3(0.18, 0.50, 0.96), float3(0.32, 0.62, 1.0), darkMode);\n"
-                + "    float3 trackRgb = mix(inactiveRgb, activeRgb, activeMask);\n"
-                + "    float trackOpacity = mix(mix(0.36, 0.26, darkMode), 0.82, activeMask);\n"
-                + "    float3 trackLayer = float3(trackRgb.r * covR, trackRgb.g * covG, trackRgb.b * covB) * trackOpacity;\n"
-                + "    float trackA = clamp(max(max(covR, covG), covB) * trackOpacity, 0.0, 1.0);\n"
-                + "    half3 veilRgb = mix(half3(0.98, 0.99, 1.0), half3(0.84, 0.91, 1.0), half(darkMode));\n"
-                + "    float veilA = mix(mix(0.30, 0.18, active), mix(0.22, 0.14, active), darkMode);\n"
-                + "    half3 premulRgb = half3(trackLayer * (1.0 - veilA)) + veilRgb * half(veilA);\n"
-                + "    float alpha = trackA * (1.0 - veilA) + veilA;\n"
+                + "    float activeMask = (hasActiveFill > 0.5) ? smoothstep(fillEndX + 4.5 * scale, fillEndX - 4.5 * scale, refractedP.x) : 0.0;\n"
+                + "    float3 activeRgb = mix(float3(0.22, 0.53, 0.96), float3(0.34, 0.64, 1.0), darkMode);\n"
+                + "    float domeY = smoothstep(-radius, radius, p.y);\n"
+                + "    half3 veilTop = mix(half3(0.97, 0.985, 1.0), half3(0.94, 0.965, 1.0), half(darkMode));\n"
+                + "    half3 veilBot = mix(half3(0.87, 0.905, 0.955), half3(0.76, 0.815, 0.90), half(darkMode));\n"
+                + "    half3 veilRgb = mix(veilTop, veilBot, half(domeY));\n"
+                + "    float leftAmbient = (hasActiveFill > 0.5)\n"
+                + "        ? smoothstep(2.0 * scale, -halfSize.x * 0.75, p.x) * 0.045 * activeMask\n"
+                + "        : 0.0;\n"
+                + "    veilRgb = mix(veilRgb, half3(activeRgb), half(leftAmbient));\n"
+                + "    float veilA = mix(0.93, 0.88, darkMode);\n"
+                + "    half3 premulRgb = veilRgb * half(veilA);\n"
+                + "    float alpha = veilA;\n"
                 + "    float3 L = normalize(float3(-0.34, -0.72, 0.60));\n"
                 + "    float3 H = normalize(L + float3(0.0, 0.0, 1.0));\n"
-                + "    float crownSpec = pow(max(dot(N, H), 0.0), 40.0) * 0.88;\n"
-                + "    float domeSheen = pow(max(dot(N, H), 0.0), 7.5) * 0.18;\n"
+                + "    float crownSpec = pow(max(dot(N, H), 0.0), 40.0) * 0.34;\n"
+                + "    float domeSheen = pow(max(dot(N, H), 0.0), 7.5) * 0.07;\n"
                 + "    float3 Lb = normalize(float3(0.28, 0.76, 0.58));\n"
-                + "    float bounce = pow(max(dot(N, Lb), 0.0), 7.5) * pow(r, 1.5) * (darkMode > 0.5 ? 0.52 : 0.44);\n"
+                + "    float bounce = pow(max(dot(N, Lb), 0.0), 7.5) * pow(r, 1.5) * mix(0.18, 0.24, darkMode);\n"
                 + "    float fresnel = pow(1.0 - N.z, 2.8);\n"
                 + "    float fresnelDir = fresnel * (\n"
                 + "        0.28\n"
                 + "        + 0.48 * pow(max(dot(radial, float2(-0.42, -0.90)), 0.0), 2.5)\n"
                 + "        + 0.34 * pow(max(dot(radial, float2(0.38, 0.92)), 0.0), 2.5));\n"
-                + "    float whiteGlow = crownSpec + domeSheen + bounce + fresnelDir * (darkMode > 0.5 ? 0.52 : 0.68);\n"
+                + "    float whiteGlow = crownSpec + domeSheen + bounce + fresnelDir * mix(0.28, 0.34, darkMode);\n"
                 + "    premulRgb += half3(whiteGlow);\n"
                 + "    alpha = clamp(alpha + whiteGlow, 0.0, 1.0);\n"
-                + "    float meniscusShade = smoothstep(0.86, 0.99, r) * max(radial.y, 0.0) * (darkMode > 0.5 ? 0.06 : 0.11);\n"
+                + "    float rimEdge = smoothstep(-1.35 * scale, -0.25 * scale, sd) * mix(0.14, 0.06, darkMode);\n"
+                + "    premulRgb = mix(premulRgb, half3(0.56 * alpha, 0.64 * alpha, 0.76 * alpha), half(rimEdge));\n"
+                + "    float meniscusShade = smoothstep(0.78, 0.99, r) * max(radial.y, 0.0) * mix(0.14, 0.09, darkMode);\n"
                 + "    premulRgb *= half(1.0 - meniscusShade);\n"
                 + "    alpha = clamp(alpha + meniscusShade * 0.45, 0.0, 1.0);\n"
                 + "    premulRgb = min(premulRgb, half3(alpha));\n"
@@ -1165,7 +1230,7 @@ final class LiquidGlassEngine {
                 float trackHalfH,
                 boolean hasActiveFill,
                 float fillEndX,
-                boolean darkMode,
+                float darkFactor,
                 boolean active,
                 float scale) {
             if (!(shaderObj instanceof RuntimeShader shader)) return false;
@@ -1183,7 +1248,7 @@ final class LiquidGlassEngine {
                         trackRight - thumbCx, trackHalfH);
                 shader.setFloatUniform("fillEndX", fillEndX - thumbCx);
                 shader.setFloatUniform("hasActiveFill", hasActiveFill ? 1.0f : 0.0f);
-                shader.setFloatUniform("darkMode", darkMode ? 1.0f : 0.0f);
+                shader.setFloatUniform("darkMode", darkFactor);
                 shader.setFloatUniform("active", active ? 1.0f : 0.0f);
                 shader.setFloatUniform("scale", scale);
 
