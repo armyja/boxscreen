@@ -2924,7 +2924,7 @@ public final class MainActivity extends Activity {
         private boolean isDraggingQuickUiControl() {
             return panelPointerDown && (panelPressedControl == PANEL_VOLUME_SLIDER
                     || panelPressedControl == PANEL_DPI_SLIDER
-                    || (panelAppDrag != null && panelAppDrag.fromStatusBar));
+                    || panelDragFromBar || (panelAppDrag != null && panelAppDrag.fromStatusBar));
         }
 
         private final Runnable revealStatusBar = () -> {
@@ -3100,8 +3100,9 @@ public final class MainActivity extends Activity {
                 pointerOutside = true;
                 handler.removeCallbacks(revealStatusBar);
                 if (statusBarVisible || quickPanelVisible) {
-                    handler.removeCallbacks(hideStatusBar);
-                    handler.postDelayed(hideStatusBar, STATUS_BAR_DWELL_MS);
+                    if (!handler.hasCallbacks(hideStatusBar)) {
+                        handler.postDelayed(hideStatusBar, STATUS_BAR_DWELL_MS);
+                    }
                 }
             }
             if (splitKillMenuVisible) return true;
@@ -3426,8 +3427,7 @@ public final class MainActivity extends Activity {
         private float dpiSliderRight() { return Math.max(dpiSliderLeft() + 1, inputModeBtnLeft() - panelDp(12f)); }
 
         private boolean inQuickBarRevealZone() {
-            return virtualPointerY <= statusBarRevealZone()
-                    && (!nativeStatusBar || Math.abs(virtualPointerX - getWidth() / 2f) <= panelDp(40));
+            return virtualPointerY <= statusBarRevealZone();
         }
 
         private void updateStatusBarDwell() {
@@ -3441,8 +3441,9 @@ public final class MainActivity extends Activity {
                 handler.removeCallbacks(hideStatusBar);
                 if (!statusBarVisible) {
                     beginGlassBackdropPrewarm();
-                    handler.removeCallbacks(revealStatusBar);
-                    handler.postDelayed(revealStatusBar, STATUS_BAR_DWELL_MS);
+                    if (!handler.hasCallbacks(revealStatusBar)) {
+                        handler.postDelayed(revealStatusBar, STATUS_BAR_DWELL_MS);
+                    }
                 }
             } else {
                 handler.removeCallbacks(revealStatusBar);
@@ -3451,8 +3452,9 @@ public final class MainActivity extends Activity {
                         && virtualPointerY <= statusBarHeight() + quickPanelHeight();
                 boolean insideVisibleBar = statusBarVisible && virtualPointerY <= statusBarHeight();
                 if (statusBarVisible && !insideVisiblePanel && !insideVisibleBar) {
-                    handler.removeCallbacks(hideStatusBar);
-                    handler.postDelayed(hideStatusBar, STATUS_BAR_DWELL_MS);
+                    if (!handler.hasCallbacks(hideStatusBar)) {
+                        handler.postDelayed(hideStatusBar, STATUS_BAR_DWELL_MS);
+                    }
                 } else if (insideVisiblePanel || insideVisibleBar) {
                     handler.removeCallbacks(hideStatusBar);
                 }
