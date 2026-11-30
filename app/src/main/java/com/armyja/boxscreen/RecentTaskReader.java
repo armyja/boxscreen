@@ -12,6 +12,8 @@ import java.util.List;
 final class RecentTaskReader {
     private static final String TAG = "BoxScreenRecentTasks";
 
+    static final String SECONDARY_HOME_CLASS = "com.android.launcher3.secondarydisplay.SecondaryDisplayLauncher";
+
     private RecentTaskReader() {}
 
     static String[] read(int displayId) throws ReflectiveOperationException {
@@ -116,6 +118,7 @@ final class RecentTaskReader {
     }
 
     private static boolean isRecentsActivity(ComponentName activity) {
-        return activity != null && activity.getClassName().contains("RecentsActivity");
+        return activity != null && (activity.getClassName().contains("RecentsActivity")
+                || SECONDARY_HOME_CLASS.equals(activity.getClassName()));
     }
 }

@@ -95,7 +95,7 @@ public final class PrivilegedDisplayService extends IDisplayService.Stub {
 
     @Override
     public synchronized int createDisplay(String name, int width, int height, int densityDpi, Surface surface,
-            boolean blockPointerCapture) {
+            boolean blockPointerCapture, boolean nativeStatusBar) {
         if (width < 1 || height < 1 || densityDpi < 1 || surface == null || !surface.isValid()) {
             throw new IllegalArgumentException("Invalid display dimensions or surface");
         }
@@ -104,6 +104,7 @@ public final class PrivilegedDisplayService extends IDisplayService.Stub {
                 | DisplayManager.VIRTUAL_DISPLAY_FLAG_PRESENTATION
                 | DisplayManager.VIRTUAL_DISPLAY_FLAG_OWN_CONTENT_ONLY
                 | (1 << 10); // VIRTUAL_DISPLAY_FLAG_TRUSTED
+        if (nativeStatusBar) flags |= 1 << 9; // VIRTUAL_DISPLAY_FLAG_SHOULD_SHOW_SYSTEM_DECORATIONS
         try {
             outputSurface = surface;
             virtualDisplay = blockPointerCapture
@@ -1562,6 +1563,7 @@ public final class PrivilegedDisplayService extends IDisplayService.Stub {
                     int marker = line.lastIndexOf(" t");
                     int end = line.indexOf('}', marker);
                     if (marker < 0 || end <= marker + 2) continue;
+                    if (line.contains(RecentTaskReader.SECONDARY_HOME_CLASS)) return -1;
                     if (line.contains(" com.armyja.boxscreen/") != boxScreenOnly) return -1;
                     try {
                         return Integer.parseInt(line.substring(marker + 2, end));

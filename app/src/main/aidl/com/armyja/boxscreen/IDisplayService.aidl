@@ -5,7 +5,7 @@ import android.view.MotionEvent;
 
 interface IDisplayService {
     int getVirtualDisplayId();
-    int createDisplay(String name, int width, int height, int densityDpi, in Surface surface, boolean blockPointerCapture);
+    int createDisplay(String name, int width, int height, int densityDpi, in Surface surface, boolean blockPointerCapture, boolean nativeStatusBar);
     void setDisplaySurface(in Surface surface);
     void resizeDisplay(int width, int height, int densityDpi);
     void resizeDisplaySize(int width, int height, int densityDpi);

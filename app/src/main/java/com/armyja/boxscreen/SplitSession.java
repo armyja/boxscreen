@@ -789,7 +789,8 @@ final class SplitSession {
         if (task == null) return null;
         ComponentName top = (ComponentName) task.getClass().getField("topActivity").get(task);
         if (top == null) top = (ComponentName) task.getClass().getField("baseActivity").get(task);
-        return top == null ? null : top.getPackageName();
+        return top == null || RecentTaskReader.SECONDARY_HOME_CLASS.equals(top.getClassName())
+                ? null : top.getPackageName();
     }
 
     private List<?> systemRecentTasks() throws ReflectiveOperationException {

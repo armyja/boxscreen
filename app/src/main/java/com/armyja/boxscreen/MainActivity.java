@@ -689,6 +689,12 @@ public final class MainActivity extends Activity {
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
+        try {
+            nativeStatusBar = getPackageManager().getApplicationInfo(
+                    "com.armyja.boxscreenstatusbarhook", 0).enabled;
+        } catch (android.content.pm.PackageManager.NameNotFoundException ignored) {
+            nativeStatusBar = false;
+        }
         IntentFilter statusFilter = new IntentFilter(Intent.ACTION_BATTERY_CHANGED);
         statusFilter.addAction(Intent.ACTION_TIME_TICK);
         statusFilter.addAction(Intent.ACTION_TIME_CHANGED);
@@ -1407,6 +1413,8 @@ public final class MainActivity extends Activity {
         if (view instanceof BufferedOutputView buffered) buffered.release();
     }
 
+    private boolean nativeStatusBar;
+
     private void createVirtualDisplay() {
         View view = outputSurface;
         if (displayService == null || !isOutputAvailable(view)) return;
@@ -1420,7 +1428,7 @@ public final class MainActivity extends Activity {
                 boolean blockCapture = pendingLaunchPackage == null ? captureBlockedDisplay
                         : "com.netease.uuremote".equals(pendingLaunchPackage);
                 virtualDisplayId = displayService.createDisplay("BoxScreen", width, height,
-                        densityDpi, surface, blockCapture);
+                        densityDpi, surface, blockCapture, nativeStatusBar);
                 captureBlockedDisplay = blockCapture;
                 removePreviousOutput();
             } finally {
@@ -2920,7 +2928,7 @@ public final class MainActivity extends Activity {
         }
 
         private final Runnable revealStatusBar = () -> {
-            if (forwarding && pointerY <= statusBarRevealZone()) {
+            if (forwarding && inQuickBarRevealZone()) {
                 glassBackdropPrewarming = false;
                 statusBarVisible = true;
                 scheduleGlassBackdropRefresh(true);
@@ -3417,6 +3425,11 @@ public final class MainActivity extends Activity {
 
         private float dpiSliderRight() { return Math.max(dpiSliderLeft() + 1, inputModeBtnLeft() - panelDp(12f)); }
 
+        private boolean inQuickBarRevealZone() {
+            return virtualPointerY <= statusBarRevealZone()
+                    && (!nativeStatusBar || Math.abs(virtualPointerX - getWidth() / 2f) <= panelDp(40));
+        }
+
         private void updateStatusBarDwell() {
             if (!forwarding) return;
             if (isDraggingQuickUiControl()) {
@@ -3424,7 +3437,7 @@ public final class MainActivity extends Activity {
                 handler.removeCallbacks(hideStatusBar);
                 return;
             }
-            if (virtualPointerY <= statusBarRevealZone()) {
+            if (inQuickBarRevealZone()) {
                 handler.removeCallbacks(hideStatusBar);
                 if (!statusBarVisible) {
                     beginGlassBackdropPrewarm();
