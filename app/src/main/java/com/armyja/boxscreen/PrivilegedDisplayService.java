@@ -780,6 +780,35 @@ public final class PrivilegedDisplayService extends IDisplayService.Stub {
     }
 
     @Override
+    public synchronized void launchSettingsAction(String action, String fragmentKey) {
+        if (action == null || !action.startsWith("android.")
+                || !action.matches("[A-Za-z0-9._]+")) {
+            throw new IllegalArgumentException("Invalid settings action");
+        }
+        if (virtualDisplay == null) throw new IllegalStateException("Virtual display is not running");
+        int displayId = virtualDisplay.getDisplay().getDisplayId();
+        try {
+            reconcileDisplayStack(displayId);
+            if (splitSession != null && splitSession.isForeground()) {
+                splitSession.background();
+                moveStackEntryToTop(SPLIT_STACK_ENTRY);
+            }
+        } catch (ReflectiveOperationException e) {
+            Log.w("BoxScreenService", "could not background split before settings launch", e);
+        }
+        java.util.ArrayList<String> args = new java.util.ArrayList<>(Arrays.asList(
+                "/system/bin/am", "start", "--display", Integer.toString(displayId),
+                "-f", "0x10008000", "-a", action));
+        if (fragmentKey != null && !fragmentKey.isEmpty()
+                && fragmentKey.matches("[A-Za-z0-9_.:-]+")) {
+            args.add("--es");
+            args.add(":settings:fragment_args_key");
+            args.add(fragmentKey);
+        }
+        run(args.toArray(new String[0]));
+    }
+
+    @Override
     public synchronized void launchSplit(String firstPackage, String firstClass,
             String secondPackage, String secondClass) {
         checkComponent(firstPackage, firstClass);
@@ -1670,6 +1699,14 @@ public final class PrivilegedDisplayService extends IDisplayService.Stub {
                 case "auto_rotate":
                     run(new String[]{"/system/bin/settings", "put", "system",
                             "accelerometer_rotation", enabled ? "1" : "0"});
+                    return true;
+                case "location":
+                    run(new String[]{"/system/bin/cmd", "location",
+                            "set-location-enabled", enabled ? "true" : "false"});
+                    return true;
+                case "wireless_adb":
+                    run(new String[]{"/system/bin/settings", "put", "global",
+                            "adb_wifi_enabled", enabled ? "1" : "0"});
                     return true;
                 case "mute":
                     getShellAudioManager().setRingerMode(enabled

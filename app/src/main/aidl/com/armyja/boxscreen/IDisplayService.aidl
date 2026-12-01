@@ -45,4 +45,5 @@ interface IDisplayService {
     boolean setStreamVolume(int streamType, int index, int flags);
     boolean allowNotificationListener(String componentName);
     boolean setSystemToggle(String toggleId, boolean enabled);
+    void launchSettingsAction(String action, String fragmentKey);
 }

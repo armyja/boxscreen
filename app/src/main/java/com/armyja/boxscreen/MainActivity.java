@@ -2520,10 +2520,28 @@ public final class MainActivity extends Activity {
         private boolean panelDragOpened;
         private boolean nativeBarPullTracking;
         private float nativeBarPullDownY;
+        private float panelDownX;
         private float panelDownY;
         private float notifScrollY;
         private float appsScrollY;
         private int panelPressedControl;
+        private boolean panelLongPressed;
+        private final Runnable panelLongPressRunnable = () -> {
+            if (!panelPointerDown || panelDragOpened || quickPanelEditMode) return;
+            if (panelPressedControl >= PANEL_TILE_BASE && panelPressedControl < PANEL_TILE_MOVE_LEFT_BASE) {
+                int idx = panelPressedControl - PANEL_TILE_BASE;
+                if (quickTileManager == null) return;
+                List<QuickTileManager.TileSpec> enabled = quickTileManager.enabledTiles();
+                if (idx < 0 || idx >= enabled.size()) return;
+                QuickTileManager.TileSpec spec = enabled.get(idx);
+                if (spec.settingsAction == null && spec.targetPackage == null) return;
+                panelLongPressed = true;
+                panelPressedControl = PANEL_NONE;
+                performHapticFeedback(android.view.HapticFeedbackConstants.LONG_PRESS);
+                openQuickTileDetail(spec);
+                invalidate();
+            }
+        };
         private PanelAppDrag panelAppDrag;
         private final java.util.HashMap<String, Drawable> notifIconCache = new java.util.HashMap<>();
         private static final int PREVIEW_HIT_NONE = 0;
@@ -3512,10 +3530,16 @@ public final class MainActivity extends Activity {
                 dpiSliderLeft = badgeRight + panelDp(12);
                 dpiSliderRight = Math.max(dpiSliderLeft + 1f, controlsRightBound - panelDp(12));
 
-                // Quick tiles grid
+                // Quick tiles grid (default matches app card column width below)
+                int fitAppCols = Math.max(1, (int) ((rightWidth + gap) / (panelDp(twoColumn ? 126 : 118) + gap)));
                 int desiredCols = quickTileManager != null ? quickTileManager.getColumns() : QuickTileManager.DEFAULT_COLUMNS;
-                int tileCols = twoColumn ? desiredCols : Math.min(3, desiredCols);
-                tileCols = Math.max(1, Math.min(Math.max(1, tiles.size()), tileCols));
+                int tileCols;
+                if (desiredCols == QuickTileManager.COLUMNS_AUTO) {
+                    tileCols = fitAppCols;
+                } else {
+                    tileCols = twoColumn ? desiredCols : Math.min(3, desiredCols);
+                    tileCols = Math.max(1, Math.min(Math.max(1, tiles.size()), tileCols));
+                }
                 float tilesTop = barHeight + panelDp(56);
                 float tileH = quickPanelEditMode ? panelDp(64) : panelDp(54);
                 float tileW = (rightWidth - gap * (tileCols - 1)) / tileCols;
@@ -3558,8 +3582,7 @@ public final class MainActivity extends Activity {
                     tilesDividerY = notifArea.bottom + panelDp(8);
                     float appsTop = tilesDividerY + panelDp(8);
                     float appH = panelDp(52);
-                    int appCols = Math.max(1, Math.min(Math.max(1, apps.size()),
-                            (int) ((rightWidth + gap) / (panelDp(118) + gap))));
+                    int appCols = Math.max(1, Math.min(Math.max(1, apps.size()), fitAppCols));
                     int appRows = apps.isEmpty() ? 0 : (apps.size() + appCols - 1) / appCols;
                     float appsContentH = appRows > 0 ? appRows * appH + (appRows - 1) * gap : 0f;
                     float desiredPanelH = (appsTop - barHeight) + appsContentH + margin;
@@ -3572,8 +3595,7 @@ public final class MainActivity extends Activity {
                     tilesDividerY = tilesBottom + panelDp(10);
                     float appsTop = tilesDividerY + panelDp(10);
                     float appH = panelDp(54);
-                    int appCols = Math.max(1, Math.min(Math.max(1, apps.size()),
-                            (int) ((rightWidth + gap) / (panelDp(126) + gap))));
+                    int appCols = Math.max(1, Math.min(Math.max(1, apps.size()), fitAppCols));
                     int appRows = apps.isEmpty() ? 0 : (apps.size() + appCols - 1) / appCols;
                     float appsContentH = appRows > 0 ? appRows * appH + (appRows - 1) * gap : 0f;
                     float rightDesiredBottom = appsTop + Math.min(appsContentH, panelDp(190)) + margin;
@@ -3679,15 +3701,24 @@ public final class MainActivity extends Activity {
             float x = virtualPointerX;
             float y = virtualPointerY;
             if (action == MotionEvent.ACTION_DOWN) {
+                handler.removeCallbacks(panelLongPressRunnable);
                 panelPointerDown = false;
                 panelDragOpened = false;
                 panelDragFromBar = false;
+                panelLongPressed = false;
                 panelAppDrag = null;
                 if (quickPanelVisible && y <= statusBarHeight() + quickPanelHeight()) {
                     panelPointerDown = true;
+                    panelDownX = x;
                     panelDownY = y;
                     panelPressedControl = hitQuickControl(x, y);
                     panelAppDrag = capturePanelAppDrag(panelPressedControl, x, y);
+                    if (!quickPanelEditMode
+                            && panelPressedControl >= PANEL_TILE_BASE
+                            && panelPressedControl < PANEL_TILE_MOVE_LEFT_BASE) {
+                        handler.postDelayed(panelLongPressRunnable,
+                                android.view.ViewConfiguration.getLongPressTimeout());
+                    }
                     if (panelPressedControl == PANEL_DPI_SLIDER) {
                         Log.i(TAG, "DPI slider down x=" + x + " y=" + y
                                 + " dpi=" + densityDpi + " portrait=" + portraitMode);
@@ -3720,7 +3751,11 @@ public final class MainActivity extends Activity {
             }
             if (!panelPointerDown) return false;
             if (action == MotionEvent.ACTION_MOVE) {
+                if (Math.hypot(x - panelDownX, y - panelDownY) > panelDp(10)) {
+                    handler.removeCallbacks(panelLongPressRunnable);
+                }
                 if (panelDragFromBar && y - panelDownY >= panelDp(56)) {
+                    handler.removeCallbacks(panelLongPressRunnable);
                     boolean wasPanel = quickPanelVisible;
                     panelDragOpened = true;
                     quickPanelVisible = true;
@@ -3733,6 +3768,7 @@ public final class MainActivity extends Activity {
                 return true;
             }
             if (action == MotionEvent.ACTION_UP) {
+                handler.removeCallbacks(panelLongPressRunnable);
                 boolean wasQuickUiDrag = isDraggingQuickUiControl();
                 boolean appDropped = performPanelAppDrop(x, y);
                 if (panelPressedControl == PANEL_VOLUME_SLIDER) {
@@ -3745,7 +3781,7 @@ public final class MainActivity extends Activity {
                     quickPanelVisible = true;
                     statusBarVisible = true;
                     scheduleGlassBackdropRefresh(true);
-                } else if (!appDropped && !panelDragOpened
+                } else if (!panelLongPressed && !appDropped && !panelDragOpened
                         && panelPressedControl != PANEL_VOLUME_SLIDER
                         && panelPressedControl != PANEL_DPI_SLIDER) {
                     int releasedControl = hitQuickControl(x, y);
@@ -3753,6 +3789,7 @@ public final class MainActivity extends Activity {
                 }
                 panelPointerDown = false;
                 panelDragFromBar = false;
+                panelLongPressed = false;
                 panelPressedControl = PANEL_NONE;
                 panelAppDrag = null;
                 if (wasQuickUiDrag && !appDropped) updateStatusBarDwell();
@@ -3760,9 +3797,11 @@ public final class MainActivity extends Activity {
                 return true;
             }
             if (action == MotionEvent.ACTION_CANCEL) {
+                handler.removeCallbacks(panelLongPressRunnable);
                 boolean wasQuickUiDrag = isDraggingQuickUiControl();
                 panelPointerDown = false;
                 panelDragFromBar = false;
+                panelLongPressed = false;
                 panelPressedControl = PANEL_NONE;
                 panelAppDrag = null;
                 if (wasQuickUiDrag) updateStatusBarDwell();
@@ -3959,9 +3998,37 @@ public final class MainActivity extends Activity {
             invalidate();
         }
 
+        private void closeQuickPanelOverlay() {
+            quickPanelVisible = false;
+            statusBarVisible = false;
+            quickPanelEditMode = false;
+            clearGlassBackdrop();
+        }
+
+        private void openQuickTileDetail(QuickTileManager.TileSpec spec) {
+            if (spec == null) return;
+            if (spec.targetPackage != null && spec.targetClass != null) {
+                closeQuickPanelOverlay();
+                launchPackage(spec.targetPackage, spec.targetClass);
+                return;
+            }
+            if (spec.settingsAction == null || quickTileManager == null) return;
+            closeQuickPanelOverlay();
+            if (virtualDisplayId < 0 || displayService == null) {
+                status("外接屏未就绪，无法跳转到 " + spec.label + " 设置");
+                return;
+            }
+            quickTileManager.openTileSettings(spec, displayService,
+                    () -> status("已在外接屏打开 " + spec.label));
+        }
+
         private void activateQuickTile(QuickTileManager.TileSpec spec) {
             if (spec.systemToggle) {
                 quickTileManager.toggleSystemTile(spec.id, displayService, this::invalidate);
+                return;
+            }
+            if (spec.targetPackage != null || spec.settingsAction != null) {
+                openQuickTileDetail(spec);
                 return;
             }
             switch (spec.id) {
@@ -8338,8 +8405,9 @@ public final class MainActivity extends Activity {
 
     private String quickTileSummaryLabel() {
         if (quickTileManager == null) return "默认开关布局";
-        return "已启用 " + quickTileManager.enabledTiles().size()
-                + " 个开关 · 每行 " + quickTileManager.getColumns() + " 列";
+        int cols = quickTileManager.getColumns();
+        String colDesc = cols == QuickTileManager.COLUMNS_AUTO ? "宽度同应用" : "每行 " + cols + " 列";
+        return "已启用 " + quickTileManager.enabledTiles().size() + " 个开关 · " + colDesc;
     }
 
     private String notificationAccessSummaryLabel() {
@@ -8423,22 +8491,38 @@ public final class MainActivity extends Activity {
         LinearLayout colRow = new LinearLayout(this);
         colRow.setOrientation(LinearLayout.HORIZONTAL);
         colRow.setGravity(Gravity.CENTER_VERTICAL);
-        TextView colLabel = text("每行开关数量", 13.5f, true, theme.textPrimary);
+        TextView colLabel = text("开关宽度/列数", 13.5f, true, theme.textPrimary);
         colRow.addView(colLabel, new LinearLayout.LayoutParams(0, -2, 1f));
         LinearLayout colTray = buildSegmentTray();
-        TextView[] colTabs = addSegmentOptions(colTray, new String[]{"3 列", "4 列", "5 列"}, index -> {
-            quickTileManager.setColumns(3 + index);
+        final int[] colChoices = new int[]{QuickTileManager.COLUMNS_AUTO, 4, 5, 6};
+        TextView[] colTabs = addSegmentOptions(colTray, new String[]{"同应用", "4 列", "5 列", "6 列"}, index -> {
+            quickTileManager.setColumns(colChoices[index]);
             refreshSettingsSummaries();
         });
-        styleSegmentTray(colTray, colTabs, Math.max(0, Math.min(2, quickTileManager.getColumns() - 3)), theme);
+        int activeColIdx = 0;
+        for (int i = 0; i < colChoices.length; i++) {
+            if (colChoices[i] == quickTileManager.getColumns()) {
+                activeColIdx = i;
+                break;
+            }
+        }
+        styleSegmentTray(colTray, colTabs, activeColIdx, theme);
         colRow.addView(colTray, new LinearLayout.LayoutParams(-2, dp(32)));
-        root.addView(colRow, margins(0, 0, 0, 12));
+        root.addView(colRow, margins(0, 0, 0, 6));
+
+        TextView tipView = text("短按切换开关或触发动作，长按系统开关可直接跳转详细设置", 11.5f, false, theme.textMuted);
+        root.addView(tipView, margins(0, 0, 0, 10));
 
         LinearLayout listContainer = new LinearLayout(this);
         listContainer.setOrientation(LinearLayout.VERTICAL);
         root.addView(listContainer, fullWidth());
 
         Runnable[] rebuildList = new Runnable[1];
+        Button addCustomBtn = new Button(this);
+        addCustomBtn.setText("+ 添加自定义开关/跳转");
+        addCustomBtn.setOnClickListener(v -> showAddCustomTileDialog(rebuildList[0]));
+        root.addView(addCustomBtn, margins(0, 10, 0, 4));
+
         rebuildList[0] = () -> {
             listContainer.removeAllViews();
             List<QuickTileManager.TileSpec> all = quickTileManager.allTilesOrdered();
@@ -8460,11 +8544,23 @@ public final class MainActivity extends Activity {
                 });
                 row.addView(toggle, new LinearLayout.LayoutParams(-2, -2));
 
-                TextView label = text(spec.label + (spec.systemToggle ? " · 系统" : " · 外屏"),
+                String kind = spec.custom ? "自定义" : (spec.systemToggle ? "系统" : (spec.settingsAction != null ? "跳转" : "外屏"));
+                TextView label = text(spec.label + " · " + kind,
                         13f, isOn, isOn ? theme.textPrimary : theme.textMuted);
                 LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(0, -2, 1f);
                 lp.setMargins(dp(10), 0, dp(8), 0);
                 row.addView(label, lp);
+
+                if (spec.custom) {
+                    Button delBtn = new Button(this);
+                    delBtn.setText("删");
+                    delBtn.setOnClickListener(v -> {
+                        quickTileManager.removeCustomTile(spec.id);
+                        refreshSettingsSummaries();
+                        rebuildList[0].run();
+                    });
+                    row.addView(delBtn, new LinearLayout.LayoutParams(dp(44), dp(34)));
+                }
 
                 if (isOn) {
                     int idx = enabled.indexOf(spec);
@@ -8499,6 +8595,134 @@ public final class MainActivity extends Activity {
                     quickTileManager.resetDefaults();
                     refreshSettingsSummaries();
                 })
+                .show();
+    }
+
+    private void showAddCustomTileDialog(Runnable onAdded) {
+        if (quickTileManager == null) return;
+        int alertTheme = theme != null && theme.isDark
+                ? android.app.AlertDialog.THEME_DEVICE_DEFAULT_DARK
+                : android.app.AlertDialog.THEME_DEVICE_DEFAULT_LIGHT;
+        String[] presets = new String[]{
+                "开发者选项 -> 定位到无线调试",
+                "开发者选项",
+                "个人热点设置",
+                "位置信息设置",
+                "显示与亮度设置",
+                "应用管理",
+                "选择已安装应用作为快捷卡片",
+                "自定义系统设置 Action + 定位键"
+        };
+        new android.app.AlertDialog.Builder(this, alertTheme)
+                .setTitle("添加自定义开关 / 快捷跳转")
+                .setItems(presets, (d, which) -> {
+                    switch (which) {
+                        case 0:
+                            quickTileManager.addCustomSettingsTile("无线调试页",
+                                    android.provider.Settings.ACTION_APPLICATION_DEVELOPMENT_SETTINGS,
+                                    "toggle_adb_wireless");
+                            break;
+                        case 1:
+                            quickTileManager.addCustomSettingsTile("开发者选项",
+                                    android.provider.Settings.ACTION_APPLICATION_DEVELOPMENT_SETTINGS, null);
+                            break;
+                        case 2:
+                            quickTileManager.addCustomSettingsTile("热点设置",
+                                    "android.settings.TETHER_SETTINGS", null);
+                            break;
+                        case 3:
+                            quickTileManager.addCustomSettingsTile("定位设置",
+                                    android.provider.Settings.ACTION_LOCATION_SOURCE_SETTINGS, null);
+                            break;
+                        case 4:
+                            quickTileManager.addCustomSettingsTile("显示设置",
+                                    android.provider.Settings.ACTION_DISPLAY_SETTINGS, null);
+                            break;
+                        case 5:
+                            quickTileManager.addCustomSettingsTile("应用管理",
+                                    android.provider.Settings.ACTION_APPLICATION_SETTINGS, null);
+                            break;
+                        case 6:
+                            showPickAppForCustomTileDialog(onAdded);
+                            return;
+                        case 7:
+                            showManualSettingsTileDialog(onAdded);
+                            return;
+                        default:
+                            return;
+                    }
+                    refreshSettingsSummaries();
+                    if (onAdded != null) onAdded.run();
+                })
+                .setNegativeButton("取消", null)
+                .show();
+    }
+
+    private void showPickAppForCustomTileDialog(Runnable onAdded) {
+        if (appEntries == null || appEntries.isEmpty()) refreshLaunchableApps();
+        List<ResolveInfo> apps = new ArrayList<>(appEntries != null ? appEntries : Collections.emptyList());
+        if (apps.isEmpty()) return;
+        apps.sort((a, b) -> getLauncherLabel(a).compareToIgnoreCase(getLauncherLabel(b)));
+        String[] labels = new String[apps.size()];
+        for (int i = 0; i < apps.size(); i++) {
+            labels[i] = getLauncherLabel(apps.get(i));
+        }
+        int alertTheme = theme != null && theme.isDark
+                ? android.app.AlertDialog.THEME_DEVICE_DEFAULT_DARK
+                : android.app.AlertDialog.THEME_DEVICE_DEFAULT_LIGHT;
+        new android.app.AlertDialog.Builder(this, alertTheme)
+                .setTitle("选择要加入快捷开关的应用")
+                .setItems(labels, (d, which) -> {
+                    ResolveInfo info = apps.get(which);
+                    if (info.activityInfo != null) {
+                        quickTileManager.addCustomAppTile(labels[which],
+                                info.activityInfo.packageName, info.activityInfo.name);
+                        refreshSettingsSummaries();
+                        if (onAdded != null) onAdded.run();
+                    }
+                })
+                .setNegativeButton("取消", null)
+                .show();
+    }
+
+    private void showManualSettingsTileDialog(Runnable onAdded) {
+        int alertTheme = theme != null && theme.isDark
+                ? android.app.AlertDialog.THEME_DEVICE_DEFAULT_DARK
+                : android.app.AlertDialog.THEME_DEVICE_DEFAULT_LIGHT;
+        LinearLayout form = new LinearLayout(this);
+        form.setOrientation(LinearLayout.VERTICAL);
+        form.setPadding(dp(18), dp(10), dp(18), dp(6));
+
+        android.widget.EditText nameInput = new android.widget.EditText(this);
+        nameInput.setHint("显示名称（如：无线调试）");
+        form.addView(nameInput);
+
+        android.widget.EditText actionInput = new android.widget.EditText(this);
+        actionInput.setHint("Intent Action（如：android.settings.APPLICATION_DEVELOPMENT_SETTINGS）");
+        actionInput.setText(android.provider.Settings.ACTION_APPLICATION_DEVELOPMENT_SETTINGS);
+        form.addView(actionInput);
+
+        android.widget.EditText keyInput = new android.widget.EditText(this);
+        keyInput.setHint("可选定位键 :settings:fragment_args_key（如：toggle_adb_wireless）");
+        keyInput.setText("toggle_adb_wireless");
+        form.addView(keyInput);
+
+        new android.app.AlertDialog.Builder(this, alertTheme)
+                .setTitle("自定义系统设置跳转")
+                .setView(form)
+                .setPositiveButton("添加", (d, w) -> {
+                    String name = nameInput.getText().toString().trim();
+                    String action = actionInput.getText().toString().trim();
+                    String key = keyInput.getText().toString().trim();
+                    if (name.isEmpty() || action.isEmpty()) {
+                        Toast.makeText(this, "名称和 Action 不能为空", Toast.LENGTH_SHORT).show();
+                        return;
+                    }
+                    quickTileManager.addCustomSettingsTile(name, action, key);
+                    refreshSettingsSummaries();
+                    if (onAdded != null) onAdded.run();
+                })
+                .setNegativeButton("取消", null)
                 .show();
     }
 
