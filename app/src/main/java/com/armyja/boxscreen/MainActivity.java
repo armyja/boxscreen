@@ -8625,40 +8625,44 @@ public final class MainActivity extends Activity {
         root.setPadding(dp(16), dp(12), dp(16), dp(12));
         scroll.addView(root, new FrameLayout.LayoutParams(-1, -2));
 
-        LinearLayout colRow = new LinearLayout(this);
-        colRow.setOrientation(LinearLayout.HORIZONTAL);
-        colRow.setGravity(Gravity.CENTER_VERTICAL);
         TextView colLabel = text("开关宽度/列数", 13.5f, true, theme.textPrimary);
-        colRow.addView(colLabel, new LinearLayout.LayoutParams(0, -2, 1f));
+        root.addView(colLabel, margins(0, 0, 0, 6));
         LinearLayout colTray = buildSegmentTray();
-        final int[] colChoices = new int[]{QuickTileManager.COLUMNS_AUTO, 4, 5, 6};
-        TextView[] colTabs = addSegmentOptions(colTray, new String[]{"同应用", "4 列", "5 列", "6 列"}, index -> {
-            quickTileManager.setColumns(colChoices[index]);
-            refreshSettingsSummaries();
-        });
-        int activeColIdx = 0;
-        for (int i = 0; i < colChoices.length; i++) {
-            if (colChoices[i] == quickTileManager.getColumns()) {
-                activeColIdx = i;
-                break;
-            }
+        int[] colChoices = {QuickTileManager.COLUMNS_AUTO, 4, 5, 6};
+        String[] colLabels = {"同应用", "4 列", "5 列", "6 列"};
+        TextView[] colTabs = new TextView[colLabels.length];
+        int selected = 0;
+        for (int i = 0; i < colLabels.length; i++) {
+            int index = i;
+            TextView tab = text(colLabels[i], 11.5f, false, theme.textSecondary);
+            tab.setGravity(Gravity.CENTER);
+            tab.setFocusable(true);
+            tab.setOnClickListener(v -> {
+                quickTileManager.setColumns(colChoices[index]);
+                styleSegmentTray(colTray, colTabs, index, theme);
+                refreshSettingsSummaries();
+            });
+            colTabs[i] = tab;
+            colTray.addView(tab, new LinearLayout.LayoutParams(0, -1, 1f));
+            if (colChoices[i] == quickTileManager.getColumns()) selected = i;
         }
-        styleSegmentTray(colTray, colTabs, activeColIdx, theme);
-        colRow.addView(colTray, new LinearLayout.LayoutParams(-2, dp(32)));
-        root.addView(colRow, margins(0, 0, 0, 6));
+        styleSegmentTray(colTray, colTabs, selected, theme);
+        root.addView(colTray, new LinearLayout.LayoutParams(-1, dp(44)));
 
-        TextView tipView = text("短按切换开关或触发动作，长按系统开关可直接跳转详细设置", 11.5f, false, theme.textMuted);
-        root.addView(tipView, margins(0, 0, 0, 10));
+        TextView tipView = text("短按切换开关或触发动作，长按系统开关可直接跳转详细设置",
+                11.5f, false, theme.textMuted);
+        root.addView(tipView, margins(0, 8, 0, 4));
+
+        Runnable[] rebuildList = new Runnable[1];
+        Button addCustomBtn = new Button(this);
+        addCustomBtn.setAllCaps(false);
+        addCustomBtn.setText("添加自定义开关");
+        addCustomBtn.setOnClickListener(v -> showAddCustomTileDialog(rebuildList[0]));
+        root.addView(addCustomBtn, margins(0, 4, 0, 8));
 
         LinearLayout listContainer = new LinearLayout(this);
         listContainer.setOrientation(LinearLayout.VERTICAL);
         root.addView(listContainer, fullWidth());
-
-        Runnable[] rebuildList = new Runnable[1];
-        Button addCustomBtn = new Button(this);
-        addCustomBtn.setText("+ 添加自定义开关/跳转");
-        addCustomBtn.setOnClickListener(v -> showAddCustomTileDialog(rebuildList[0]));
-        root.addView(addCustomBtn, margins(0, 10, 0, 4));
 
         rebuildList[0] = () -> {
             listContainer.removeAllViews();
@@ -8691,6 +8695,7 @@ public final class MainActivity extends Activity {
                 if (spec.custom) {
                     Button delBtn = new Button(this);
                     delBtn.setText("删");
+                    delBtn.setPadding(0, 0, 0, 0);
                     delBtn.setOnClickListener(v -> {
                         quickTileManager.removeCustomTile(spec.id);
                         refreshSettingsSummaries();
@@ -8703,6 +8708,7 @@ public final class MainActivity extends Activity {
                     int idx = enabled.indexOf(spec);
                     Button upBtn = new Button(this);
                     upBtn.setText("↑");
+                    upBtn.setPadding(0, 0, 0, 0);
                     upBtn.setEnabled(idx > 0);
                     upBtn.setOnClickListener(v -> {
                         quickTileManager.moveEnabledTile(spec.id, -1);
@@ -8712,6 +8718,7 @@ public final class MainActivity extends Activity {
 
                     Button downBtn = new Button(this);
                     downBtn.setText("↓");
+                    downBtn.setPadding(0, 0, 0, 0);
                     downBtn.setEnabled(idx >= 0 && idx < enabled.size() - 1);
                     downBtn.setOnClickListener(v -> {
                         quickTileManager.moveEnabledTile(spec.id, 1);
@@ -8724,7 +8731,7 @@ public final class MainActivity extends Activity {
         };
         rebuildList[0].run();
 
-        new android.app.AlertDialog.Builder(this, alertTheme)
+        android.app.AlertDialog dialog = new android.app.AlertDialog.Builder(this, alertTheme)
                 .setTitle("定制快捷开关")
                 .setView(scroll)
                 .setPositiveButton("完成", null)
@@ -8733,6 +8740,15 @@ public final class MainActivity extends Activity {
                     refreshSettingsSummaries();
                 })
                 .show();
+        Window window = dialog.getWindow();
+        if (window != null) {
+            Rect bounds = new Rect();
+            getWindow().getDecorView().getWindowVisibleDisplayFrame(bounds);
+            int width = bounds.width();
+            if (width <= 0) width = getResources().getDisplayMetrics().widthPixels;
+            window.setLayout(Math.min(width, dp(560)), WindowManager.LayoutParams.WRAP_CONTENT);
+        }
+        scroll.post(() -> scroll.scrollTo(0, 0));
     }
 
     private void showAddCustomTileDialog(Runnable onAdded) {
