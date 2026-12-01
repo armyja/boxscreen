@@ -8197,6 +8197,10 @@ public final class MainActivity extends Activity {
         wallpaperRow.addView(wallpaperChevron, new LinearLayout.LayoutParams(dp(16), dp(16)));
         appearanceCard.addView(wallpaperRow, fullWidth());
         wallpaperRow.setOnClickListener(v -> showExternalWallpaperDialog());
+        if (!nativeStatusBar) {
+            wallpaperDivider.setVisibility(View.GONE);
+            wallpaperRow.setVisibility(View.GONE);
+        }
 
         TextView appsHeader = settingsHeader(body, "应用列表");
         LiquidGlassEngine.LiquidGlassCardLayout appsCardView = settingsGlassCard(body, 14);
@@ -8536,9 +8540,7 @@ public final class MainActivity extends Activity {
         if (!ExternalWallpaperStore.hasWallpaper(this)) {
             return "未设置（默认跟随手机壁纸）";
         }
-        return nativeStatusBar
-                ? "已设置（已保存到 Pictures/BoxScreen，已由 Hook 生效）"
-                : "已写入 Pictures/BoxScreen（安装状态栏 Hook 后生效）";
+        return "已保存到 Pictures/BoxScreen";
     }
 
     private String quickTileSummaryLabel() {
@@ -8573,10 +8575,7 @@ public final class MainActivity extends Activity {
         boolean exists = ExternalWallpaperStore.hasWallpaper(this);
         android.app.AlertDialog.Builder builder = new android.app.AlertDialog.Builder(this, alertTheme)
                 .setTitle("外接屏壁纸")
-                .setMessage("图片将保存到公共目录 Pictures/BoxScreen/external_wallpaper.jpg。"
-                        + (nativeStatusBar
-                        ? "当前已启用外接屏状态栏 Hook，保存后会自动应用到外接屏且不影响主屏。"
-                        : "未安装状态栏 Hook 时仅保存文件，不会影响任何功能；安装 Hook 后自动生效。"))
+                .setMessage("图片会保存到 Pictures/BoxScreen/external_wallpaper.jpg，由外接屏壁纸模块应用。")
                 .setPositiveButton("选择图片", (d, w) -> {
                     Intent picker = new Intent(Intent.ACTION_OPEN_DOCUMENT);
                     picker.addCategory(Intent.CATEGORY_OPENABLE);
