@@ -2523,8 +2523,9 @@ public final class MainActivity extends Activity {
         private float nativeBarPullDownY;
         private float panelDownX;
         private float panelDownY;
-        private float notifScrollY;
-        private float appsScrollY;
+        private int notifScrollRow;
+        private int appsScrollRow;
+        private int tilesScrollRow;
         private int panelPressedControl;
         private boolean panelLongPressed;
         private final Runnable panelLongPressRunnable = () -> {
@@ -3430,11 +3431,15 @@ public final class MainActivity extends Activity {
         }
 
         private int panelDp(int value) {
-            return Math.round(value * panelDensityDpi / 160f);
+            return Math.round(panelDp((float) value));
         }
 
         private float panelDp(float value) {
-            return value * panelDensityDpi / 160f;
+            float scale = panelDensityDpi / 160f;
+            if (getWidth() > 0 && getHeight() > 0) {
+                scale = Math.min(scale, Math.min(getWidth() / 320f, getHeight() / 400f));
+            }
+            return value * scale;
         }
 
         void applyPanelDensity() {
@@ -3482,15 +3487,17 @@ public final class MainActivity extends Activity {
             final List<BoxScreenNotificationService.NotificationItem> notifications;
             final ArrayList<RectF> notifCardRects = new ArrayList<>();
             final ArrayList<RectF> notifCloseRects = new ArrayList<>();
-            final float maxNotifScroll;
-            final float maxAppsScroll;
+            final RectF tilesArea = new RectF();
+            final int maxTileScrollRow;
+            final int maxNotifScrollRow;
+            final int maxAppsScrollRow;
 
             QuickPanelLayout() {
                 width = getWidth();
                 barHeight = statusBarHeight();
                 float margin = panelEdgeMargin();
                 float gap = panelDp(8);
-                twoColumn = !portraitMode && width >= panelDp(760);
+                twoColumn = !portraitMode && width >= panelDp(680);
                 notifications = BoxScreenNotificationService.getSnapshot();
                 if (quickTileManager != null) {
                     tiles.addAll(quickPanelEditMode
@@ -3502,13 +3509,15 @@ public final class MainActivity extends Activity {
                 float rightLeft;
                 float rightWidth;
                 if (twoColumn) {
-                    float leftWidth = Math.max(panelDp(280), Math.min(panelDp(440), (width - margin * 2f) * 0.40f));
+                    float availableWidth = width - 2 * margin;
+                    float leftWidth = Math.max(availableWidth * 0.28f,
+                            Math.max(panelDp(240), Math.min(panelDp(440), availableWidth * 0.40f)));
                     notifArea.set(margin, barHeight + gap, margin + leftWidth, barHeight + gap);
                     rightLeft = notifArea.right + panelDp(16);
-                    rightWidth = Math.max(panelDp(300), width - margin - rightLeft);
+                    rightWidth = width - margin - rightLeft;
                 } else {
                     rightLeft = margin;
-                    rightWidth = Math.max(panelDp(200), width - margin * 2f);
+                    rightWidth = width - margin * 2f;
                 }
 
                 // Controls top row: DPI + Edit (+ Reset in edit mode)
@@ -3531,85 +3540,102 @@ public final class MainActivity extends Activity {
                 dpiSliderLeft = badgeRight + panelDp(12);
                 dpiSliderRight = Math.max(dpiSliderLeft + 1f, controlsRightBound - panelDp(12));
 
-                // Quick tiles grid (default matches app card column width below)
-                int fitAppCols = Math.max(1, (int) ((rightWidth + gap) / (panelDp(twoColumn ? 126 : 118) + gap)));
+                int fittingAppCols = fittingRows(rightWidth, panelDp(twoColumn ? 126 : 118), gap);
+                int appCols = Math.max(1, Math.min(6, fittingAppCols));
+                if (apps.size() > appCols) {
+                    int rows = (apps.size() + appCols - 1) / appCols;
+                    appCols = (apps.size() + rows - 1) / rows;
+                }
                 int desiredCols = quickTileManager != null ? quickTileManager.getColumns() : QuickTileManager.DEFAULT_COLUMNS;
-                int tileCols;
-                if (desiredCols == QuickTileManager.COLUMNS_AUTO) {
-                    tileCols = fitAppCols;
-                } else {
-                    tileCols = twoColumn ? desiredCols : Math.min(3, desiredCols);
-                    tileCols = Math.max(1, Math.min(Math.max(1, tiles.size()), tileCols));
-                }
+                int minWidthCols = Math.max(1, (int) ((rightWidth + gap) / (panelDp(84) + gap)));
+                int tileCols = desiredCols == QuickTileManager.COLUMNS_AUTO
+                        ? appCols : Math.min(desiredCols, minWidthCols);
                 float tilesTop = barHeight + panelDp(56);
+                float contentBottom = getHeight() - margin - panelDp(16);
                 float tileH = panelDp(54);
-                float tileW = (rightWidth - gap * (tileCols - 1)) / tileCols;
-                int tileRows = tiles.isEmpty() ? 0 : (tiles.size() + tileCols - 1) / tileCols;
-                for (int i = 0; i < tiles.size(); i++) {
-                    int r = i / tileCols;
-                    int c = i % tileCols;
-                    float l = rightLeft + c * (tileW + gap);
-                    float t = tilesTop + r * (tileH + gap);
-                    RectF rect = new RectF(l, t, l + tileW, t + tileH);
-                    tileRects.add(rect);
-                }
-                float tilesBottom = tileRows > 0
-                        ? tilesTop + tileRows * tileH + (tileRows - 1) * gap
-                        : tilesTop;
-
-                float maxPanelH = Math.max(0f, getHeight() - barHeight - panelDp(16));
-                if (!twoColumn) {
-                    // Portrait stacked: Notifications middle, Apps bottom
-                    float notifHeaderTop = tilesBottom + panelDp(10);
-                    notifArea.set(margin, notifHeaderTop, width - margin, notifHeaderTop + panelDp(185));
-                    float notifHeaderH = panelDp(30);
-                    notifHeaderAction.set(notifArea.right - panelDp(76), notifHeaderTop,
-                            notifArea.right, notifHeaderTop + notifHeaderH);
-                    notifListArea.set(notifArea.left, notifHeaderTop + notifHeaderH + panelDp(4),
-                            notifArea.right, notifArea.bottom);
-                    tilesDividerY = notifArea.bottom + panelDp(8);
-                    float appsTop = tilesDividerY + panelDp(8);
-                    float appH = panelDp(52);
-                    int appCols = Math.max(1, Math.min(Math.max(1, apps.size()), fitAppCols));
-                    int appRows = apps.isEmpty() ? 0 : (apps.size() + appCols - 1) / appCols;
-                    float appsContentH = appRows > 0 ? appRows * appH + (appRows - 1) * gap : 0f;
-                    float desiredPanelH = (appsTop - barHeight) + appsContentH + margin;
-                    panelHeight = Math.min(maxPanelH, Math.max(panelDp(300), desiredPanelH));
-                    appsArea.set(margin, appsTop, width - margin, Math.max(appsTop, barHeight + panelHeight - margin));
-                    maxAppsScroll = Math.max(0f, appsContentH - appsArea.height());
-                    appsScrollY = Math.max(0f, Math.min(maxAppsScroll, appsScrollY));
-                    buildAppRects(rightLeft, rightWidth, appCols, appH, gap, appsTop - appsScrollY);
-                } else {
-                    tilesDividerY = tilesBottom + panelDp(10);
-                    float appsTop = tilesDividerY + panelDp(10);
-                    float appH = panelDp(54);
-                    int appCols = Math.max(1, Math.min(Math.max(1, apps.size()), fitAppCols));
-                    int appRows = apps.isEmpty() ? 0 : (apps.size() + appCols - 1) / appCols;
-                    float appsContentH = appRows > 0 ? appRows * appH + (appRows - 1) * gap : 0f;
-                    float rightDesiredBottom = appsTop + Math.min(appsContentH, panelDp(190)) + margin;
-                    float desiredPanelH = Math.max(panelDp(360), rightDesiredBottom - barHeight);
-                    panelHeight = Math.min(maxPanelH, desiredPanelH);
-                    float panelBottom = barHeight + panelHeight;
-                    notifArea.bottom = Math.max(notifArea.top, panelBottom - margin);
-                    float notifHeaderH = panelDp(30);
-                    notifHeaderAction.set(notifArea.right - panelDp(76), notifArea.top,
-                            notifArea.right, notifArea.top + notifHeaderH);
-                    notifListArea.set(notifArea.left, notifArea.top + notifHeaderH + panelDp(6),
-                            notifArea.right, notifArea.bottom);
-                    appsArea.set(rightLeft, appsTop, rightLeft + rightWidth, Math.max(appsTop, panelBottom - margin));
-                    maxAppsScroll = Math.max(0f, appsContentH - appsArea.height());
-                    appsScrollY = Math.max(0f, Math.min(maxAppsScroll, appsScrollY));
-                    buildAppRects(rightLeft, rightWidth, appCols, appH, gap, appsTop - appsScrollY);
-                }
-
                 float cardH = panelDp(62);
-                float cardGap = panelDp(8);
-                float totalNotifH = notifications.isEmpty() ? 0f
-                        : notifications.size() * cardH + (notifications.size() - 1) * cardGap;
-                maxNotifScroll = Math.max(0f, totalNotifH - notifListArea.height());
-                notifScrollY = Math.max(0f, Math.min(maxNotifScroll, notifScrollY));
+                float appH = panelDp(54);
+                float headerH = panelDp(36);
+                float sectionGap = panelDp(10);
+                int appRows = (apps.size() + appCols - 1) / appCols;
+                int tileRows = (tiles.size() + tileCols - 1) / tileCols;
+                float appsReserve = appRows == 0 ? 0f : 2 * sectionGap + appH;
+                float notifReserve = twoColumn ? 0f : sectionGap + headerH
+                        + (notifications.isEmpty() ? panelDp(28) : cardH);
+                // Keep a second notification visible in tall panels with dense tile grids.
+                if (!twoColumn && notifications.size() > 1
+                        && contentBottom - tilesTop - appsReserve - notifReserve - cardH - gap
+                        >= rowsHeight(Math.min(3, tileRows), tileH, gap)) {
+                    notifReserve += cardH + gap;
+                }
+                int visibleTileRows = Math.min(tileRows, fittingRows(
+                        contentBottom - tilesTop - appsReserve - notifReserve, tileH, gap));
+                float tilesBottom = tilesTop + rowsHeight(visibleTileRows, tileH, gap);
+                tilesArea.set(rightLeft, tilesTop, rightLeft + rightWidth, tilesBottom);
+                maxTileScrollRow = tileRows - visibleTileRows;
+                tilesScrollRow = Math.min(tilesScrollRow, maxTileScrollRow);
+
+                float tileW = (rightWidth - gap * (tileCols - 1)) / tileCols;
+                for (int i = 0; i < tiles.size(); i++) {
+                    float left = rightLeft + (i % tileCols) * (tileW + gap);
+                    float top = tilesTop + (i / tileCols - tilesScrollRow) * (tileH + gap);
+                    tileRects.add(new RectF(left, top, left + tileW, top + tileH));
+                }
+
+                float notifHeaderTop = twoColumn ? barHeight + gap : tilesBottom + sectionGap;
+                float notifTop = notifHeaderTop + headerH;
+                float appsTop;
+                int visibleNotifRows;
+                int visibleAppRows;
+                if (twoColumn) {
+                    tilesDividerY = tilesBottom + sectionGap;
+                    appsTop = tilesDividerY + sectionGap;
+                    visibleAppRows = Math.min(Math.min(3, appRows),
+                            fittingRows(contentBottom - appsTop, appH, gap));
+                    float rightBottom = visibleAppRows == 0 ? tilesBottom
+                            : appsTop + rowsHeight(visibleAppRows, appH, gap);
+                    float notifBudget = Math.max(cardH, rightBottom - notifTop);
+                    visibleNotifRows = Math.min(notifications.size(), Math.max(1,
+                            Math.round((notifBudget + gap) / (cardH + gap))));
+                    if (visibleNotifRows > 0) {
+                        float fittedCardH = (notifBudget + gap) / visibleNotifRows - gap;
+                        cardH = Math.max(panelDp(58), Math.min(panelDp(68), fittedCardH));
+                        visibleNotifRows = Math.min(visibleNotifRows,
+                                fittingRows(contentBottom - notifTop, cardH, gap));
+                    }
+                } else {
+                    float notifBudget = contentBottom - notifTop - appsReserve;
+                    visibleNotifRows = Math.min(Math.min(3, notifications.size()),
+                            fittingRows(notifBudget, cardH, gap));
+                    float notifBottom = notifTop + (visibleNotifRows == 0 ? panelDp(28)
+                            : rowsHeight(visibleNotifRows, cardH, gap));
+                    tilesDividerY = notifBottom + sectionGap;
+                    appsTop = tilesDividerY + sectionGap;
+                    visibleAppRows = Math.min(appRows, fittingRows(contentBottom - appsTop, appH, gap));
+                }
+
+                float notifBottom = notifTop + (visibleNotifRows == 0 ? panelDp(28)
+                        : rowsHeight(visibleNotifRows, cardH, gap));
+                if (!twoColumn) notifArea.left = margin;
+                notifArea.top = notifHeaderTop;
+                if (!twoColumn) notifArea.right = width - margin;
+                notifArea.bottom = notifBottom;
+                notifHeaderAction.set(notifArea.right - panelDp(76), notifHeaderTop,
+                        notifArea.right, notifHeaderTop + panelDp(30));
+                notifListArea.set(notifArea.left, notifTop, notifArea.right, notifBottom);
+
+                float appsBottom = appsTop + rowsHeight(visibleAppRows, appH, gap);
+                appsArea.set(rightLeft, appsTop, rightLeft + rightWidth, appsBottom);
+                float rightBottom = visibleAppRows > 0 ? appsBottom : tilesBottom;
+                panelHeight = Math.max(notifBottom, rightBottom) + margin - barHeight;
+                maxAppsScrollRow = appRows - visibleAppRows;
+                appsScrollRow = Math.min(appsScrollRow, maxAppsScrollRow);
+                buildAppRects(rightLeft, rightWidth, appCols, appH, gap,
+                        appsTop - appsScrollRow * (appH + gap));
+                maxNotifScrollRow = notifications.size() - visibleNotifRows;
+                notifScrollRow = Math.min(notifScrollRow, maxNotifScrollRow);
                 for (int i = 0; i < notifications.size(); i++) {
-                    float top = notifListArea.top - notifScrollY + i * (cardH + cardGap);
+                    float top = notifTop + (i - notifScrollRow) * (cardH + gap);
                     RectF card = new RectF(notifListArea.left, top, notifListArea.right, top + cardH);
                     notifCardRects.add(card);
                     if (notifications.get(i).clearable) {
@@ -3622,6 +3648,14 @@ public final class MainActivity extends Activity {
                         notifCloseRects.add(new RectF());
                     }
                 }
+            }
+
+            private int fittingRows(float height, float rowHeight, float gap) {
+                return Math.max(0, (int) Math.floor((height + gap) / (rowHeight + gap)));
+            }
+
+            private float rowsHeight(int rows, float rowHeight, float gap) {
+                return rows == 0 ? 0f : rows * rowHeight + (rows - 1) * gap;
             }
 
             private void buildAppRects(float leftEdge, float areaW, int cols, float appH, float gap, float startTop) {
@@ -3771,10 +3805,12 @@ public final class MainActivity extends Activity {
                 boolean appDropped = performPanelAppDrop(x, y);
                 if (panelTileDragging && quickPanelVisible && quickPanelEditMode) {
                     QuickPanelLayout layout = new QuickPanelLayout();
-                    for (int i = 0; i < layout.tiles.size(); i++) {
-                        if (layout.tileRects.get(i).contains(x, y)) {
-                            quickTileManager.moveEnabledTileTo(panelTileDragId, layout.tiles.get(i).id);
-                            break;
+                    if (layout.tilesArea.contains(x, y)) {
+                        for (int i = 0; i < layout.tiles.size(); i++) {
+                            if (layout.tileRects.get(i).contains(x, y)) {
+                                quickTileManager.moveEnabledTileTo(panelTileDragId, layout.tiles.get(i).id);
+                                break;
+                            }
                         }
                     }
                 }
@@ -3855,20 +3891,18 @@ public final class MainActivity extends Activity {
 
         private void handleQuickUiScroll(float x, float y, float delta) {
             if (delta == 0f) return;
-            if (quickPanelVisible) {
+            if (quickPanelVisible && y > statusBarHeight()) {
                 QuickPanelLayout layout = new QuickPanelLayout();
-                if (layout.notifListArea.contains(x, y) && layout.maxNotifScroll > 0f) {
-                    notifScrollY = Math.max(0f, Math.min(layout.maxNotifScroll,
-                            notifScrollY - delta * panelDp(44)));
-                    invalidate();
-                    return;
+                int step = delta < 0 ? 1 : -1;
+                if (layout.notifListArea.contains(x, y)) {
+                    notifScrollRow = Math.max(0, Math.min(layout.maxNotifScrollRow, notifScrollRow + step));
+                } else if (layout.appsArea.contains(x, y)) {
+                    appsScrollRow = Math.max(0, Math.min(layout.maxAppsScrollRow, appsScrollRow + step));
+                } else if (layout.tilesArea.contains(x, y)) {
+                    tilesScrollRow = Math.max(0, Math.min(layout.maxTileScrollRow, tilesScrollRow + step));
                 }
-                if (layout.appsArea.contains(x, y) && layout.maxAppsScroll > 0f) {
-                    appsScrollY = Math.max(0f, Math.min(layout.maxAppsScroll,
-                            appsScrollY - delta * panelDp(44)));
-                    invalidate();
-                    return;
-                }
+                invalidate();
+                return;
             }
             adjustVolume(delta > 0 ? 1 : -1);
         }
@@ -3904,9 +3938,9 @@ public final class MainActivity extends Activity {
                 }
             }
 
-            for (int i = 0; i < layout.tileRects.size(); i++) {
-                if (layout.tileRects.get(i).contains(x, y)) {
-                    return PANEL_TILE_BASE + i;
+            if (layout.tilesArea.contains(x, y)) {
+                for (int i = 0; i < layout.tileRects.size(); i++) {
+                    if (layout.tileRects.get(i).contains(x, y)) return PANEL_TILE_BASE + i;
                 }
             }
 
@@ -3933,6 +3967,7 @@ public final class MainActivity extends Activity {
                 closeCurrentVirtualApp();
             } else if (control == PANEL_TILE_EDIT) {
                 quickPanelEditMode = !quickPanelEditMode;
+                tilesScrollRow = 0;
             } else if (control == PANEL_TILE_RESET) {
                 if (quickTileManager != null) quickTileManager.resetDefaults();
             } else if (control == PANEL_NOTIF_CLEAR_ALL) {
@@ -5529,7 +5564,24 @@ public final class MainActivity extends Activity {
             canvas.drawRect(divLeft, layout.tilesDividerY, divRight, layout.tilesDividerY + oneDp, panelPaint);
 
             drawQuickAppsGrid(canvas, t, layout);
+            drawPanelScrollThumb(canvas, t, layout.notifListArea, notifScrollRow, layout.maxNotifScrollRow);
+            drawPanelScrollThumb(canvas, t, layout.tilesArea, tilesScrollRow, layout.maxTileScrollRow);
+            drawPanelScrollThumb(canvas, t, layout.appsArea, appsScrollRow, layout.maxAppsScrollRow);
             drawDraggedQuickTile(canvas, t, layout);
+        }
+
+        private void drawPanelScrollThumb(Canvas canvas, SmartisanPalette t, RectF area,
+                int row, int maxRow) {
+            if (maxRow == 0 || area.isEmpty()) return;
+            float thumbHeight = Math.min(area.height() / 2f,
+                    Math.max(panelDp(16), area.height() / (maxRow + 1f)));
+            float top = area.top + (area.height() - thumbHeight) * row / maxRow;
+            float left = area.right + panelDp(3);
+            panelPaint.setShader(null);
+            panelPaint.setStyle(Paint.Style.FILL);
+            panelPaint.setColor(t.textMuted);
+            canvas.drawRoundRect(left, top, left + panelDp(2), top + thumbHeight,
+                    panelDp(1), panelDp(1), panelPaint);
         }
 
         private void drawPanelCard(Canvas canvas, SmartisanPalette t, RectF rect, float radius,
@@ -5646,12 +5698,17 @@ public final class MainActivity extends Activity {
         }
 
         private void drawQuickTilesGrid(Canvas canvas, SmartisanPalette t, QuickPanelLayout layout) {
+            int save = canvas.save();
+            canvas.clipRect(layout.tilesArea);
             for (int i = 0; i < layout.tiles.size(); i++) {
+                RectF rect = layout.tileRects.get(i);
+                if (!RectF.intersects(rect, layout.tilesArea)) continue;
                 QuickTileManager.TileSpec spec = layout.tiles.get(i);
                 if (quickPanelEditMode && panelTileDragging && spec.id.equals(panelTileDragId)) continue;
                 boolean pressed = panelPointerDown && panelPressedControl == PANEL_TILE_BASE + i;
-                drawQuickTile(canvas, t, spec, layout.tileRects.get(i), pressed);
+                drawQuickTile(canvas, t, spec, rect, pressed);
             }
+            canvas.restoreToCount(save);
         }
 
         private void drawDraggedQuickTile(Canvas canvas, SmartisanPalette t, QuickPanelLayout layout) {
