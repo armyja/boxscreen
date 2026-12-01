@@ -1721,6 +1721,27 @@ public final class PrivilegedDisplayService extends IDisplayService.Stub {
         }
     }
 
+    @Override
+    public synchronized void cycleRingerMode() {
+        try {
+            AudioManager audio = getShellAudioManager();
+            int next;
+            switch (audio.getRingerMode()) {
+                case AudioManager.RINGER_MODE_NORMAL:
+                    next = AudioManager.RINGER_MODE_VIBRATE;
+                    break;
+                case AudioManager.RINGER_MODE_VIBRATE:
+                    next = AudioManager.RINGER_MODE_SILENT;
+                    break;
+                default:
+                    next = AudioManager.RINGER_MODE_NORMAL;
+            }
+            audio.setRingerMode(next);
+        } catch (ReflectiveOperationException | RuntimeException e) {
+            Log.w("BoxScreenService", "Failed to change ringer mode", e);
+        }
+    }
+
     private static String run(String[] args) {
         Process process = null;
         try {

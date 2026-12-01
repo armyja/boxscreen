@@ -101,7 +101,7 @@ final class QuickTileManager {
         registerBuiltin(ID_DARK_MODE, "深色模式", R.drawable.ic_qs_dark_mode, true, Settings.ACTION_DISPLAY_SETTINGS, null);
         registerBuiltin(ID_AUTO_ROTATE, "自动旋转", R.drawable.ic_qs_auto_rotate, true, Settings.ACTION_DISPLAY_SETTINGS, null);
         registerBuiltin(ID_FLASHLIGHT, "手电筒", R.drawable.ic_qs_flashlight, true, null, null);
-        registerBuiltin(ID_MUTE, "静音", R.drawable.ic_qs_mute, true, Settings.ACTION_SOUND_SETTINGS, null);
+        registerBuiltin(ID_MUTE, "声音模式", R.drawable.ic_qs_mute, true, Settings.ACTION_SOUND_SETTINGS, null);
         registerBuiltin(ID_LOCATION, "位置信息", R.drawable.ic_qs_location, true, Settings.ACTION_LOCATION_SOURCE_SETTINGS, null);
         registerBuiltin(ID_WIRELESS_ADB, "无线调试", R.drawable.ic_qs_dev, true, Settings.ACTION_APPLICATION_DEVELOPMENT_SETTINGS, "toggle_adb_wireless");
         registerBuiltin(ID_JUMP_WIRELESS_ADB, "定位无线调试", R.drawable.ic_qs_dev, false, Settings.ACTION_APPLICATION_DEVELOPMENT_SETTINGS, "toggle_adb_wireless");
@@ -397,13 +397,24 @@ final class QuickTileManager {
                 return Settings.Global.getInt(appContext.getContentResolver(), "adb_wifi_enabled", 0) != 0;
             case ID_FLASHLIGHT:
                 return torchOn;
-            case ID_MUTE: {
-                AudioManager am = (AudioManager) appContext.getSystemService(Context.AUDIO_SERVICE);
-                return am != null && am.getRingerMode() != AudioManager.RINGER_MODE_NORMAL;
-            }
             default:
                 return false;
         }
+    }
+
+    void moveEnabledTileTo(String id, String targetId) {
+        int from = enabledIds.indexOf(id);
+        int to = enabledIds.indexOf(targetId);
+        if (from < 0 || to < 0 || from == to) return;
+        enabledIds.remove(from);
+        enabledIds.add(to, id);
+        savePrefs();
+        if (onStateChanged != null) onStateChanged.run();
+    }
+
+    int ringerMode() {
+        AudioManager audio = appContext.getSystemService(AudioManager.class);
+        return audio == null ? -1 : audio.getRingerMode();
     }
 
     void toggleSystemTile(String id, IDisplayService displayService, Runnable onResult) {
@@ -418,7 +429,11 @@ final class QuickTileManager {
         }
         toggleExecutor.execute(() -> {
             try {
-                displayService.setSystemToggle(id, next);
+                if (ID_MUTE.equals(id)) {
+                    displayService.cycleRingerMode();
+                } else {
+                    displayService.setSystemToggle(id, next);
+                }
             } catch (RemoteException | RuntimeException e) {
                 Log.w(TAG, "setSystemToggle failed for " + id, e);
             }

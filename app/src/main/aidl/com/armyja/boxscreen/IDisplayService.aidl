@@ -46,4 +46,5 @@ interface IDisplayService {
     boolean allowNotificationListener(String componentName);
     boolean setSystemToggle(String toggleId, boolean enabled);
     void launchSettingsAction(String action, String fragmentKey);
+    void cycleRingerMode();
 }

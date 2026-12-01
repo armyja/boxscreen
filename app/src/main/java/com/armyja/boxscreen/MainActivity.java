@@ -710,6 +710,7 @@ public final class MainActivity extends Activity {
         statusFilter.addAction(Intent.ACTION_TIME_TICK);
         statusFilter.addAction(Intent.ACTION_TIME_CHANGED);
         statusFilter.addAction(Intent.ACTION_TIMEZONE_CHANGED);
+        statusFilter.addAction(AudioManager.RINGER_MODE_CHANGED_ACTION);
         registerReceiver(statusInfoReceiver, statusFilter);
         Intent stickyBattery = registerReceiver(null, new IntentFilter(Intent.ACTION_BATTERY_CHANGED));
         if (stickyBattery != null) statusInfoReceiver.onReceive(this, stickyBattery);
@@ -2528,7 +2529,7 @@ public final class MainActivity extends Activity {
         private boolean panelLongPressed;
         private final Runnable panelLongPressRunnable = () -> {
             if (!panelPointerDown || panelDragOpened || quickPanelEditMode) return;
-            if (panelPressedControl >= PANEL_TILE_BASE && panelPressedControl < PANEL_TILE_MOVE_LEFT_BASE) {
+            if (panelPressedControl >= PANEL_TILE_BASE && panelPressedControl < PANEL_NOTIF_BASE) {
                 int idx = panelPressedControl - PANEL_TILE_BASE;
                 if (quickTileManager == null) return;
                 List<QuickTileManager.TileSpec> enabled = quickTileManager.enabledTiles();
@@ -2972,7 +2973,7 @@ public final class MainActivity extends Activity {
         private boolean isDraggingQuickUiControl() {
             return panelPointerDown && (panelPressedControl == PANEL_VOLUME_SLIDER
                     || panelPressedControl == PANEL_DPI_SLIDER
-                    || panelDragFromBar || (panelAppDrag != null && panelAppDrag.fromStatusBar));
+                    || panelTileDragId != null || panelDragFromBar || (panelAppDrag != null && panelAppDrag.fromStatusBar));
         }
 
         private final Runnable revealStatusBar = () -> {
@@ -3060,8 +3061,8 @@ public final class MainActivity extends Activity {
         private static final int PANEL_NOTIF_CLEAR_ALL = 42;
         private static final int PANEL_NOTIF_GRANT = 43;
         private static final int PANEL_TILE_BASE = 200;
-        private static final int PANEL_TILE_MOVE_LEFT_BASE = 300;
-        private static final int PANEL_TILE_MOVE_RIGHT_BASE = 400;
+        private String panelTileDragId;
+        private boolean panelTileDragging;
         private static final int PANEL_NOTIF_BASE = 500;
         private static final int PANEL_NOTIF_CLEAR_BASE = 700;
 
@@ -3102,6 +3103,8 @@ public final class MainActivity extends Activity {
             pointerOutside = false;
             clearGlassBackdrop();
             panelPointerDown = false;
+            panelTileDragId = null;
+            panelTileDragging = false;
             hasRawPosition = false;
             preservePointerPositionWhenRebasing = false;
             snapPointerToRawPositionWhenRebasing = false;
@@ -3472,8 +3475,6 @@ public final class MainActivity extends Activity {
             final RectF resetBtnRect = new RectF();
             final ArrayList<QuickTileManager.TileSpec> tiles = new ArrayList<>();
             final ArrayList<RectF> tileRects = new ArrayList<>();
-            final ArrayList<RectF> tileMoveLeftRects = new ArrayList<>();
-            final ArrayList<RectF> tileMoveRightRects = new ArrayList<>();
             final float tilesDividerY;
             final RectF appsArea = new RectF();
             final ArrayList<ResolveInfo> apps = new ArrayList<>();
@@ -3541,7 +3542,7 @@ public final class MainActivity extends Activity {
                     tileCols = Math.max(1, Math.min(Math.max(1, tiles.size()), tileCols));
                 }
                 float tilesTop = barHeight + panelDp(56);
-                float tileH = quickPanelEditMode ? panelDp(64) : panelDp(54);
+                float tileH = panelDp(54);
                 float tileW = (rightWidth - gap * (tileCols - 1)) / tileCols;
                 int tileRows = tiles.isEmpty() ? 0 : (tiles.size() + tileCols - 1) / tileCols;
                 for (int i = 0; i < tiles.size(); i++) {
@@ -3551,19 +3552,6 @@ public final class MainActivity extends Activity {
                     float t = tilesTop + r * (tileH + gap);
                     RectF rect = new RectF(l, t, l + tileW, t + tileH);
                     tileRects.add(rect);
-                    if (quickPanelEditMode && quickTileManager != null
-                            && quickTileManager.isEnabled(tiles.get(i).id)) {
-                        float arrowW = Math.min(panelDp(26), tileW * 0.28f);
-                        float arrowH = panelDp(20);
-                        tileMoveLeftRects.add(new RectF(l + panelDp(4), rect.bottom - arrowH - panelDp(3),
-                                l + panelDp(4) + arrowW, rect.bottom - panelDp(3)));
-                        tileMoveRightRects.add(new RectF(rect.right - arrowW - panelDp(4),
-                                rect.bottom - arrowH - panelDp(3),
-                                rect.right - panelDp(4), rect.bottom - panelDp(3)));
-                    } else {
-                        tileMoveLeftRects.add(new RectF());
-                        tileMoveRightRects.add(new RectF());
-                    }
                 }
                 float tilesBottom = tileRows > 0
                         ? tilesTop + tileRows * tileH + (tileRows - 1) * gap
@@ -3707,15 +3695,24 @@ public final class MainActivity extends Activity {
                 panelDragFromBar = false;
                 panelLongPressed = false;
                 panelAppDrag = null;
+                panelTileDragId = null;
+                panelTileDragging = false;
                 if (quickPanelVisible && y <= statusBarHeight() + quickPanelHeight()) {
                     panelPointerDown = true;
                     panelDownX = x;
                     panelDownY = y;
                     panelPressedControl = hitQuickControl(x, y);
                     panelAppDrag = capturePanelAppDrag(panelPressedControl, x, y);
+                    if (quickPanelEditMode && quickTileManager != null
+                            && panelPressedControl >= PANEL_TILE_BASE
+                            && panelPressedControl < PANEL_NOTIF_BASE) {
+                        QuickTileManager.TileSpec tile = quickTileManager.allTilesOrdered()
+                                .get(panelPressedControl - PANEL_TILE_BASE);
+                        if (quickTileManager.isEnabled(tile.id)) panelTileDragId = tile.id;
+                    }
                     if (!quickPanelEditMode
                             && panelPressedControl >= PANEL_TILE_BASE
-                            && panelPressedControl < PANEL_TILE_MOVE_LEFT_BASE) {
+                            && panelPressedControl < PANEL_NOTIF_BASE) {
                         handler.postDelayed(panelLongPressRunnable,
                                 android.view.ViewConfiguration.getLongPressTimeout());
                     }
@@ -3752,6 +3749,7 @@ public final class MainActivity extends Activity {
             if (!panelPointerDown) return false;
             if (action == MotionEvent.ACTION_MOVE) {
                 if (Math.hypot(x - panelDownX, y - panelDownY) > panelDp(10)) {
+                    if (panelTileDragId != null) panelTileDragging = true;
                     handler.removeCallbacks(panelLongPressRunnable);
                 }
                 if (panelDragFromBar && y - panelDownY >= panelDp(56)) {
@@ -3771,6 +3769,15 @@ public final class MainActivity extends Activity {
                 handler.removeCallbacks(panelLongPressRunnable);
                 boolean wasQuickUiDrag = isDraggingQuickUiControl();
                 boolean appDropped = performPanelAppDrop(x, y);
+                if (panelTileDragging && quickPanelVisible && quickPanelEditMode) {
+                    QuickPanelLayout layout = new QuickPanelLayout();
+                    for (int i = 0; i < layout.tiles.size(); i++) {
+                        if (layout.tileRects.get(i).contains(x, y)) {
+                            quickTileManager.moveEnabledTileTo(panelTileDragId, layout.tiles.get(i).id);
+                            break;
+                        }
+                    }
+                }
                 if (panelPressedControl == PANEL_VOLUME_SLIDER) {
                     setStatusVolumeFromPointer(x);
                 } else if (panelPressedControl == PANEL_DPI_SLIDER) {
@@ -3781,7 +3788,7 @@ public final class MainActivity extends Activity {
                     quickPanelVisible = true;
                     statusBarVisible = true;
                     scheduleGlassBackdropRefresh(true);
-                } else if (!panelLongPressed && !appDropped && !panelDragOpened
+                } else if (!panelLongPressed && !panelTileDragging && !appDropped && !panelDragOpened
                         && panelPressedControl != PANEL_VOLUME_SLIDER
                         && panelPressedControl != PANEL_DPI_SLIDER) {
                     int releasedControl = hitQuickControl(x, y);
@@ -3792,6 +3799,8 @@ public final class MainActivity extends Activity {
                 panelLongPressed = false;
                 panelPressedControl = PANEL_NONE;
                 panelAppDrag = null;
+                panelTileDragId = null;
+                panelTileDragging = false;
                 if (wasQuickUiDrag && !appDropped) updateStatusBarDwell();
                 invalidate();
                 return true;
@@ -3804,7 +3813,10 @@ public final class MainActivity extends Activity {
                 panelLongPressed = false;
                 panelPressedControl = PANEL_NONE;
                 panelAppDrag = null;
+                panelTileDragId = null;
+                panelTileDragging = false;
                 if (wasQuickUiDrag) updateStatusBarDwell();
+                invalidate();
                 return true;
             }
             return true;
@@ -3893,14 +3905,6 @@ public final class MainActivity extends Activity {
             }
 
             for (int i = 0; i < layout.tileRects.size(); i++) {
-                if (quickPanelEditMode) {
-                    if (layout.tileMoveLeftRects.get(i).contains(x, y)) {
-                        return PANEL_TILE_MOVE_LEFT_BASE + i;
-                    }
-                    if (layout.tileMoveRightRects.get(i).contains(x, y)) {
-                        return PANEL_TILE_MOVE_RIGHT_BASE + i;
-                    }
-                }
                 if (layout.tileRects.get(i).contains(x, y)) {
                     return PANEL_TILE_BASE + i;
                 }
@@ -3957,22 +3961,6 @@ public final class MainActivity extends Activity {
                     clearGlassBackdrop();
                     if (!BoxScreenNotificationService.openOnDisplay(getContext(), item, virtualDisplayId)) {
                         launchPackage(item.packageName, null);
-                    }
-                }
-            } else if (control >= PANEL_TILE_MOVE_RIGHT_BASE) {
-                int idx = control - PANEL_TILE_MOVE_RIGHT_BASE;
-                if (quickTileManager != null) {
-                    List<QuickTileManager.TileSpec> ordered = quickTileManager.allTilesOrdered();
-                    if (idx >= 0 && idx < ordered.size()) {
-                        quickTileManager.moveEnabledTile(ordered.get(idx).id, 1);
-                    }
-                }
-            } else if (control >= PANEL_TILE_MOVE_LEFT_BASE) {
-                int idx = control - PANEL_TILE_MOVE_LEFT_BASE;
-                if (quickTileManager != null) {
-                    List<QuickTileManager.TileSpec> ordered = quickTileManager.allTilesOrdered();
-                    if (idx >= 0 && idx < ordered.size()) {
-                        quickTileManager.moveEnabledTile(ordered.get(idx).id, -1);
                     }
                 }
             } else if (control >= PANEL_TILE_BASE) {
@@ -5541,6 +5529,7 @@ public final class MainActivity extends Activity {
             canvas.drawRect(divLeft, layout.tilesDividerY, divRight, layout.tilesDividerY + oneDp, panelPaint);
 
             drawQuickAppsGrid(canvas, t, layout);
+            drawDraggedQuickTile(canvas, t, layout);
         }
 
         private void drawPanelCard(Canvas canvas, SmartisanPalette t, RectF rect, float radius,
@@ -5657,57 +5646,81 @@ public final class MainActivity extends Activity {
         }
 
         private void drawQuickTilesGrid(Canvas canvas, SmartisanPalette t, QuickPanelLayout layout) {
-            float radius = panelDp(t.glass ? 11 : 9);
-            float iconSize = panelDp(18);
             for (int i = 0; i < layout.tiles.size(); i++) {
                 QuickTileManager.TileSpec spec = layout.tiles.get(i);
-                RectF rect = layout.tileRects.get(i);
-                boolean enabled = quickTileManager != null && quickTileManager.isEnabled(spec.id);
-                boolean active = quickPanelEditMode ? enabled : isQuickTileActive(spec.id);
+                if (quickPanelEditMode && panelTileDragging && spec.id.equals(panelTileDragId)) continue;
                 boolean pressed = panelPointerDown && panelPressedControl == PANEL_TILE_BASE + i;
-
-                int topC;
-                int botC;
-                int borderC;
-                int fgColor;
-                if (active) {
-                    topC = pressed ? t.btnPressedTop : t.accentBlueSoftBg;
-                    botC = pressed ? t.btnPressedBottom : t.accentBlueSoftBg;
-                    borderC = t.accentBlueSoftBorder;
-                    fgColor = t.accentBlueText;
-                } else {
-                    topC = pressed ? t.btnPressedTop : t.btnTop;
-                    botC = pressed ? t.btnPressedBottom : t.btnBottom;
-                    borderC = pressed ? t.btnPressedBorder : t.btnBorder;
-                    fgColor = quickPanelEditMode ? t.textSecondary : t.textPrimary;
-                }
-                drawPanelCard(canvas, t, rect, radius, topC, botC, borderC, t.btnShadow);
-
-                int iconRes = spec.iconRes;
-                if (QuickTileManager.ID_INPUT_MODE.equals(spec.id)) {
-                    boolean touchMode = inputSettingsPackage() == null || isTouchMode(inputSettingsPackage());
-                    iconRes = touchMode ? R.drawable.ic_touch_app : R.drawable.ic_input_mouse;
-                }
-                float iconCenterY = quickPanelEditMode ? rect.top + panelDp(18) : rect.top + panelDp(20);
-                drawPanelVectorIcon(canvas, iconRes, rect.centerX(), iconCenterY, iconSize, fgColor);
-
-                panelTextPaint.setColor(fgColor);
-                panelTextPaint.setTextSize(panelDp(10.5f));
-                panelTextPaint.setTextAlign(Paint.Align.CENTER);
-                String labelText = quickPanelEditMode ? (enabled ? "✓ " : "+ ") + spec.label : spec.label;
-                canvas.drawText(TextUtils.ellipsize(labelText, panelTextPaint,
-                                Math.max(panelDp(24), rect.width() - panelDp(8)), TextUtils.TruncateAt.END).toString(),
-                        rect.centerX(), iconCenterY + panelDp(19), panelTextPaint);
-
-                if (quickPanelEditMode && enabled) {
-                    RectF leftR = layout.tileMoveLeftRects.get(i);
-                    RectF rightR = layout.tileMoveRightRects.get(i);
-                    panelTextPaint.setColor(t.accentBlueText);
-                    panelTextPaint.setTextSize(panelDp(12f));
-                    canvas.drawText("‹", leftR.centerX(), leftR.centerY() + panelDp(4f), panelTextPaint);
-                    canvas.drawText("›", rightR.centerX(), rightR.centerY() + panelDp(4f), panelTextPaint);
-                }
+                drawQuickTile(canvas, t, spec, layout.tileRects.get(i), pressed);
             }
+        }
+
+        private void drawDraggedQuickTile(Canvas canvas, SmartisanPalette t, QuickPanelLayout layout) {
+            if (!panelTileDragging || !quickPanelEditMode) return;
+            for (int i = 0; i < layout.tiles.size(); i++) {
+                QuickTileManager.TileSpec spec = layout.tiles.get(i);
+                if (!spec.id.equals(panelTileDragId)) continue;
+                RectF rect = new RectF(layout.tileRects.get(i));
+                rect.offset(virtualPointerX - panelDownX, virtualPointerY - panelDownY);
+                drawQuickTile(canvas, t, spec, rect, true);
+                return;
+            }
+        }
+
+        private void drawQuickTile(Canvas canvas, SmartisanPalette t, QuickTileManager.TileSpec spec,
+                RectF rect, boolean pressed) {
+            float radius = panelDp(t.glass ? 11 : 9);
+            float iconSize = panelDp(18);
+            boolean enabled = quickTileManager != null && quickTileManager.isEnabled(spec.id);
+            boolean active = quickPanelEditMode ? enabled : isQuickTileActive(spec.id);
+            int topC;
+            int botC;
+            int borderC;
+            int fgColor;
+            if (active) {
+                topC = pressed ? t.btnPressedTop : t.accentBlueSoftBg;
+                botC = pressed ? t.btnPressedBottom : t.accentBlueSoftBg;
+                borderC = t.accentBlueSoftBorder;
+                fgColor = t.accentBlueText;
+            } else {
+                topC = pressed ? t.btnPressedTop : t.btnTop;
+                botC = pressed ? t.btnPressedBottom : t.btnBottom;
+                borderC = pressed ? t.btnPressedBorder : t.btnBorder;
+                fgColor = quickPanelEditMode ? t.textSecondary : t.textPrimary;
+            }
+            drawPanelCard(canvas, t, rect, radius, topC, botC, borderC, t.btnShadow);
+
+            int iconRes = spec.iconRes;
+            String labelText = quickPanelEditMode && !enabled ? "+ " + spec.label : spec.label;
+            if (!quickPanelEditMode && QuickTileManager.ID_MUTE.equals(spec.id)) {
+                switch (quickTileManager.ringerMode()) {
+                    case AudioManager.RINGER_MODE_NORMAL:
+                        labelText = "响铃";
+                        iconRes = R.drawable.ic_qs_ring;
+                        break;
+                    case AudioManager.RINGER_MODE_VIBRATE:
+                        labelText = "振动";
+                        iconRes = R.drawable.ic_qs_vibrate;
+                        break;
+                    case AudioManager.RINGER_MODE_SILENT:
+                        labelText = "静音";
+                        break;
+                    default:
+                        break;
+                }
+            } else if (QuickTileManager.ID_INPUT_MODE.equals(spec.id)) {
+                boolean touchMode = inputSettingsPackage() == null || isTouchMode(inputSettingsPackage());
+                iconRes = touchMode ? R.drawable.ic_touch_app : R.drawable.ic_input_mouse;
+            }
+            float iconCenterY = rect.top + panelDp(18);
+            drawPanelVectorIcon(canvas, iconRes, rect.centerX(), iconCenterY, iconSize, fgColor);
+
+            panelTextPaint.setColor(fgColor);
+            panelTextPaint.setTextSize(panelDp(10.5f));
+            panelTextPaint.setTextAlign(Paint.Align.CENTER);
+            canvas.drawText(TextUtils.ellipsize(labelText, panelTextPaint,
+                            Math.max(panelDp(24), rect.width() - panelDp(8)), TextUtils.TruncateAt.END).toString(),
+                    rect.centerX(), iconCenterY + panelDp(19), panelTextPaint);
+
         }
 
         private void drawQuickAppsGrid(Canvas canvas, SmartisanPalette t, QuickPanelLayout layout) {
