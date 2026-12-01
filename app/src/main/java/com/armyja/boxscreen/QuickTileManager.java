@@ -35,6 +35,7 @@ import java.util.concurrent.Executors;
 final class QuickTileManager {
     private static final String TAG = "BoxScreenTiles";
     private static final String PREF_ENABLED_TILES = "quick_tiles_enabled";
+    private static final String PREF_BOXSCREEN_TILE_ADDED = "quick_tiles_boxscreen_added";
     private static final String PREF_COLUMNS = "quick_tiles_columns_v2";
     private static final String PREF_CUSTOM_TILES = "quick_tiles_custom_json";
     static final int COLUMNS_AUTO = 0;
@@ -61,6 +62,7 @@ final class QuickTileManager {
     static final String ID_SCREENSHOT = "screenshot";
     static final String ID_SPLIT = "split";
     static final String ID_DENSITY_COMPAT = "density_compat";
+    private static final String ID_BOXSCREEN = "boxscreen";
 
     static final class TileSpec {
         final String id;
@@ -91,7 +93,7 @@ final class QuickTileManager {
     private static final Map<String, TileSpec> BUILTIN_REGISTRY = new LinkedHashMap<>();
     private static final List<String> DEFAULT_ENABLED = Arrays.asList(
             ID_WIFI, ID_BLUETOOTH, ID_DND, ID_DARK_MODE,
-            ID_INPUT_MODE, ID_ORIENTATION, ID_SCREENSHOT, ID_SPLIT);
+            ID_INPUT_MODE, ID_ORIENTATION, ID_SCREENSHOT, ID_SPLIT, ID_BOXSCREEN);
 
     static {
         registerBuiltin(ID_WIFI, "Wi-Fi", R.drawable.ic_qs_wifi, true, Settings.ACTION_WIFI_SETTINGS, null);
@@ -115,6 +117,9 @@ final class QuickTileManager {
         registerBuiltin(ID_SCREENSHOT, "外屏截屏", R.drawable.ic_screenshot, false, null, null);
         registerBuiltin(ID_SPLIT, "外屏分屏", R.drawable.ic_qs_split, false, null, null);
         registerBuiltin(ID_DENSITY_COMPAT, "DPI 同步", R.drawable.ic_qs_density_sync, false, null, null);
+        BUILTIN_REGISTRY.put(ID_BOXSCREEN, new TileSpec(ID_BOXSCREEN, "BoxScreen",
+                R.mipmap.ic_boxscreen, false, false, null, null,
+                "com.armyja.boxscreen", MainActivity.class.getName()));
     }
 
     private static void registerBuiltin(String id, String label, int iconRes, boolean systemToggle,
@@ -190,6 +195,10 @@ final class QuickTileManager {
         }
         int cols = prefs.getInt(PREF_COLUMNS, DEFAULT_COLUMNS);
         columns = normalizeColumns(cols);
+        if (saved != null && !prefs.getBoolean(PREF_BOXSCREEN_TILE_ADDED, false)) {
+            if (!enabledIds.contains(ID_BOXSCREEN)) enabledIds.add(ID_BOXSCREEN);
+            savePrefs();
+        }
     }
 
     private void loadCustomTiles() {
@@ -249,6 +258,7 @@ final class QuickTileManager {
     private void savePrefs() {
         prefs.edit()
                 .putString(PREF_ENABLED_TILES, TextUtils.join(",", enabledIds))
+                .putBoolean(PREF_BOXSCREEN_TILE_ADDED, true)
                 .putInt(PREF_COLUMNS, columns)
                 .apply();
     }

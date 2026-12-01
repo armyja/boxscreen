@@ -8685,7 +8685,8 @@ public final class MainActivity extends Activity {
                 });
                 row.addView(toggle, new LinearLayout.LayoutParams(-2, -2));
 
-                String kind = spec.custom ? "自定义" : (spec.systemToggle ? "系统" : (spec.settingsAction != null ? "跳转" : "外屏"));
+                String kind = spec.custom ? "自定义" : (spec.systemToggle ? "系统"
+                        : (spec.settingsAction != null || spec.targetPackage != null ? "跳转" : "外屏"));
                 TextView label = text(spec.label + " · " + kind,
                         13f, isOn, isOn ? theme.textPrimary : theme.textMuted);
                 LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(0, -2, 1f);
