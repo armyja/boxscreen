@@ -1436,6 +1436,29 @@ public final class MainActivity extends Activity {
     }
 
     private boolean nativeStatusBar;
+    private static final String ACTION_EXTERNAL_STATUS_BAR_VISIBLE =
+            "com.armyja.boxscreen.ACTION_EXTERNAL_STATUS_BAR_VISIBLE";
+    private int lastSentStatusBarDisplayId = -1;
+    private boolean lastSentStatusBarVisible = true;
+
+    private void syncExternalStatusBarVisibility() {
+        if (!nativeStatusBar || virtualDisplayId < 0) {
+            lastSentStatusBarDisplayId = -1;
+            lastSentStatusBarVisible = true;
+            return;
+        }
+        boolean shouldShow = !splitActive;
+        if (lastSentStatusBarDisplayId == virtualDisplayId && lastSentStatusBarVisible == shouldShow) {
+            return;
+        }
+        lastSentStatusBarDisplayId = virtualDisplayId;
+        lastSentStatusBarVisible = shouldShow;
+        Intent intent = new Intent(ACTION_EXTERNAL_STATUS_BAR_VISIBLE);
+        intent.setPackage("com.android.systemui");
+        intent.putExtra("display_id", virtualDisplayId);
+        intent.putExtra("visible", shouldShow);
+        sendBroadcast(intent);
+    }
 
     private void createVirtualDisplay() {
         View view = outputSurface;
@@ -1457,6 +1480,7 @@ public final class MainActivity extends Activity {
                 releaseOutputSurface(view, surface);
             }
             updateMouseRouteButton();
+            syncExternalStatusBarVisibility();
             status("虚拟屏已创建，系统 display ID=" + virtualDisplayId);
             // Clear stale gamepad associations BEFORE enabling mouse routing: the
             // sweep must never race with or undo the mouse association added here.
@@ -1831,6 +1855,7 @@ public final class MainActivity extends Activity {
     }
 
     private void refreshVirtualDisplayLayout(String reason, Runnable completion) {
+        syncExternalStatusBarVisibility();
         if (displayService == null || virtualDisplayId < 0) {
             if (completion != null) completion.run();
             return;
@@ -6956,6 +6981,7 @@ public final class MainActivity extends Activity {
             try { displayService.releaseDisplay(); } catch (RemoteException ignored) { }
         }
         virtualDisplayId = -1;
+        syncExternalStatusBarVisibility();
     }
 
     private void addLaunchableApps() {
@@ -7290,6 +7316,7 @@ public final class MainActivity extends Activity {
                     currentVirtualPackage = displayService.getVirtualDisplayForegroundPackage();
                 }
                 if (mousePointerView != null) mousePointerView.invalidateRecentTasks();
+                syncExternalStatusBarVisibility();
                 return;
             }
             boolean changed = !java.util.Objects.equals(splitFirstPackage, pair[0])
@@ -7307,6 +7334,7 @@ public final class MainActivity extends Activity {
                 mousePointerView.invalidateRecentTasks();
                 mousePointerView.invalidate();
             }
+            syncExternalStatusBarVisibility();
             scheduleSplitCheck();
         } catch (RemoteException | RuntimeException e) {
             Log.w(TAG, "could not sync split state", e);
@@ -7333,6 +7361,7 @@ public final class MainActivity extends Activity {
                 mousePointerView.invalidateRecentTasks();
                 mousePointerView.invalidate();
             }
+            syncExternalStatusBarVisibility();
             return;
         }
         boolean changed = !java.util.Objects.equals(splitFirstPackage, pair[0])
@@ -7348,6 +7377,7 @@ public final class MainActivity extends Activity {
             mousePointerView.invalidate();
         }
         if (changed) applyDensitySync();
+        syncExternalStatusBarVisibility();
     }
 
     /** Visual side under the mouse, falling back to the last active pane. */
