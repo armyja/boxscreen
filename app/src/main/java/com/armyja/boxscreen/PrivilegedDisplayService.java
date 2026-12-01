@@ -1628,6 +1628,62 @@ public final class PrivilegedDisplayService extends IDisplayService.Stub {
         }
     }
 
+    @Override
+    public boolean allowNotificationListener(String componentName) {
+        if (componentName == null || componentName.isEmpty() || !componentName.contains("/")) {
+            return false;
+        }
+        try {
+            run(new String[]{"/system/bin/cmd", "notification", "allow_listener", componentName});
+            return true;
+        } catch (RuntimeException e) {
+            Log.w("BoxScreenService", "allowNotificationListener failed", e);
+            return false;
+        }
+    }
+
+    @Override
+    public boolean setSystemToggle(String toggleId, boolean enabled) {
+        if (toggleId == null) return false;
+        try {
+            switch (toggleId) {
+                case "wifi":
+                    run(new String[]{"/system/bin/cmd", "wifi", "set-wifi-enabled",
+                            enabled ? "enabled" : "disabled"});
+                    return true;
+                case "bluetooth":
+                    run(new String[]{"/system/bin/cmd", "bluetooth_manager",
+                            enabled ? "enable" : "disable"});
+                    return true;
+                case "mobile_data":
+                    run(new String[]{"/system/bin/svc", "data",
+                            enabled ? "enable" : "disable"});
+                    return true;
+                case "dnd":
+                    run(new String[]{"/system/bin/cmd", "notification", "set_dnd",
+                            enabled ? "on" : "off"});
+                    return true;
+                case "dark_mode":
+                    run(new String[]{"/system/bin/cmd", "uimode", "night",
+                            enabled ? "yes" : "no"});
+                    return true;
+                case "auto_rotate":
+                    run(new String[]{"/system/bin/settings", "put", "system",
+                            "accelerometer_rotation", enabled ? "1" : "0"});
+                    return true;
+                case "mute":
+                    getShellAudioManager().setRingerMode(enabled
+                            ? AudioManager.RINGER_MODE_SILENT : AudioManager.RINGER_MODE_NORMAL);
+                    return true;
+                default:
+                    return false;
+            }
+        } catch (ReflectiveOperationException | RuntimeException e) {
+            Log.w("BoxScreenService", "setSystemToggle failed id=" + toggleId + " enabled=" + enabled, e);
+            return false;
+        }
+    }
+
     private static String run(String[] args) {
         Process process = null;
         try {

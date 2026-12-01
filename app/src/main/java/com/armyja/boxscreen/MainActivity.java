@@ -98,6 +98,7 @@ public final class MainActivity extends Activity {
     private static final String GUIDE_BASE_URL = "https://boxscreen.local/";
     private static final int PANEL_SCREENSHOT = 2;
     private static final int SHIZUKU_REQUEST = 410;
+    private static final int PICK_WALLPAPER_REQUEST = 411;
     private static final int MAX_DISPLAY_RECOVERY_ATTEMPTS = 12;
     private static final long DISPLAY_RECOVERY_DELAY_MS = 250;
 
@@ -396,7 +397,16 @@ public final class MainActivity extends Activity {
     private boolean glassStyle;
     private android.app.Dialog settingsDialog;
     private Runnable applySettingsTheme;
+    private TextView externalWallpaperStatusView;
+    private TextView quickTileSummaryView;
+    private TextView notificationAccessSummaryView;
+    private QuickTileManager quickTileManager;
+    private final BoxScreenNotificationService.Listener notificationListener = this::invalidateMousePointer;
     private boolean updateCheckRunning;
+
+    private void invalidateMousePointer() {
+        if (mousePointerView != null) mousePointerView.invalidate();
+    }
     private int batteryPercent = -1;
     private int batteryStatus = BatteryManager.BATTERY_STATUS_UNKNOWN;
     private boolean batteryPlugged;
@@ -595,6 +605,7 @@ public final class MainActivity extends Activity {
             displayService = IDisplayService.Stub.asInterface(binder);
             if (virtualDisplayId < 0) restorePrimaryDensity();
             updateShizukuBadge();
+            ensureNotificationListenerPermissionAsync();
             status("Shizuku 主机服务已连接");
             if (startPending) {
                 startPending = false;
@@ -729,6 +740,10 @@ public final class MainActivity extends Activity {
         selectedIconPack = preferences.getString(PREF_APP_ICON_PACK, "");
         iconPackManager = new IconPackManager(this);
         iconPackManager.select(selectedIconPack);
+        quickTileManager = new QuickTileManager(this, preferences, () -> {
+            if (mousePointerView != null) mousePointerView.invalidate();
+        });
+        BoxScreenNotificationService.addListener(notificationListener);
         favoritePackages = new HashSet<>(preferences.getStringSet("favorite_apps", Collections.emptySet()));
         mouseModePackages = new HashSet<>(preferences.getStringSet("mouse_mode_apps", Collections.emptySet()));
         densityCompatPackages = new HashSet<>(preferences.getStringSet("density_compat_apps", Collections.emptySet()));
@@ -779,6 +794,8 @@ public final class MainActivity extends Activity {
         externalDisplay = findExternalDisplay();
         if (monitorView != null) updateMonitorLabel();
         updateShizukuBadge();
+        refreshSettingsSummaries();
+        if (mousePointerView != null) mousePointerView.invalidate();
         if (appGrid != null) refreshLaunchableApps();
         syncSplitState();
     }
@@ -828,6 +845,8 @@ public final class MainActivity extends Activity {
         try {
             unregisterReceiver(statusInfoReceiver);
         } catch (IllegalArgumentException ignored) { }
+        BoxScreenNotificationService.removeListener(notificationListener);
+        if (quickTileManager != null) quickTileManager.release();
         dismissGuideDialog();
         restorePhoneScreen();
         Shizuku.removeRequestPermissionResultListener(permissionListener);
@@ -2471,7 +2490,7 @@ public final class MainActivity extends Activity {
         private final Paint pointerPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
         private final Paint outlinePaint = new Paint(Paint.ANTI_ALIAS_FLAG);
         private final Paint panelPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
-        private final Paint panelTextPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+        private final android.text.TextPaint panelTextPaint = new android.text.TextPaint(Paint.ANTI_ALIAS_FLAG);
         private final Paint screenshotImagePaint = new Paint(
                 Paint.ANTI_ALIAS_FLAG | Paint.FILTER_BITMAP_FLAG | Paint.DITHER_FLAG);
         private int panelDensityDpi = densityDpi;
@@ -2492,13 +2511,19 @@ public final class MainActivity extends Activity {
         private boolean forwarding;
         private boolean statusBarVisible;
         private boolean quickPanelVisible;
+        private boolean quickPanelEditMode;
         private boolean pointerOutside;
         private boolean panelPointerDown;
         private boolean panelDragFromBar;
         private boolean panelDragOpened;
+        private boolean nativeBarPullTracking;
+        private float nativeBarPullDownY;
         private float panelDownY;
+        private float notifScrollY;
+        private float appsScrollY;
         private int panelPressedControl;
         private PanelAppDrag panelAppDrag;
+        private final java.util.HashMap<String, Drawable> notifIconCache = new java.util.HashMap<>();
         private static final int PREVIEW_HIT_NONE = 0;
         private static final int PREVIEW_HIT_THUMB_CARD = 1;
         private static final int PREVIEW_HIT_THUMB_CLOSE = 2;
@@ -2941,6 +2966,7 @@ public final class MainActivity extends Activity {
                     && (!quickPanelVisible || pointerY > statusBarHeight() + quickPanelHeight()))) {
                 statusBarVisible = false;
                 quickPanelVisible = false;
+                quickPanelEditMode = false;
                 pointerOutside = false;
                 clearGlassBackdrop();
                 invalidate();
@@ -3006,6 +3032,15 @@ public final class MainActivity extends Activity {
         private static final int PANEL_ORIENTATION = 7;
         private static final int PANEL_INPUT_MODE = 8;
         private static final int PANEL_DENSITY_COMPAT = 9;
+        private static final int PANEL_TILE_EDIT = 40;
+        private static final int PANEL_TILE_RESET = 41;
+        private static final int PANEL_NOTIF_CLEAR_ALL = 42;
+        private static final int PANEL_NOTIF_GRANT = 43;
+        private static final int PANEL_TILE_BASE = 200;
+        private static final int PANEL_TILE_MOVE_LEFT_BASE = 300;
+        private static final int PANEL_TILE_MOVE_RIGHT_BASE = 400;
+        private static final int PANEL_NOTIF_BASE = 500;
+        private static final int PANEL_NOTIF_CLEAR_BASE = 700;
 
         MousePointerView(Context context) {
             super(context);
@@ -3039,6 +3074,8 @@ public final class MainActivity extends Activity {
             lastHideRescheduleAt = 0;
             statusBarVisible = false;
             quickPanelVisible = false;
+            quickPanelEditMode = false;
+            nativeBarPullTracking = false;
             pointerOutside = false;
             clearGlassBackdrop();
             panelPointerDown = false;
@@ -3069,6 +3106,7 @@ public final class MainActivity extends Activity {
             updateStatusBarDwell();
             if (handleScreenshotPreviewTouch(event)) return true;
             if (handleQuickPanelTouch(event)) return true;
+            if (handleNativeStatusBarPull(event)) return true;
             if (handleSplitKillMenuTouch(event)) return true;
             if (handleSplitTouch(event)) return true;
             if (splitActive && event.getActionMasked() == MotionEvent.ACTION_DOWN) {
@@ -3107,7 +3145,10 @@ public final class MainActivity extends Activity {
             }
             if (splitKillMenuVisible) return true;
             if ((quickPanelVisible || statusBarVisible) && isOverQuickUi(virtualPointerX, virtualPointerY)) {
-                if (action == MotionEvent.ACTION_SCROLL) adjustVolume(event.getAxisValue(MotionEvent.AXIS_VSCROLL) > 0 ? 1 : -1);
+                if (action == MotionEvent.ACTION_SCROLL) {
+                    handleQuickUiScroll(virtualPointerX, virtualPointerY,
+                            event.getAxisValue(MotionEvent.AXIS_VSCROLL));
+                }
                 return true;
             }
             if (splitActive && !splitChoosing
@@ -3382,49 +3423,211 @@ public final class MainActivity extends Activity {
         private static final float STATUS_ITEM_SIZE_DP = 32f;
         private static final float STATUS_ITEM_GAP_DP = PANEL_EDGE_MARGIN_DP;
         private static final float STATUS_ITEM_PITCH_DP = STATUS_ITEM_SIZE_DP + STATUS_ITEM_GAP_DP; // 44dp
-        private static final float ACTION_BTN_WIDTH_DP = 44f;
-        private static final float ACTION_BTN_GAP_DP = 8f;
-        private static final float SPLIT_BTN_WIDTH_DP = 56f;
         private static final float POWER_ICON_GAP_DP = 3.5f;
         private static final float POWER_ICON_WIDTH_DP = 9.5f;
         private static final float POWER_ICON_HEIGHT_DP = 14f;
         private static final float STATUS_LEFT_GROUP_GAP_DP = PANEL_EDGE_MARGIN_DP;
 
         private float panelEdgeMargin() { return panelDp(PANEL_EDGE_MARGIN_DP); }
-        private float screenshotBtnRight() { return getWidth() - panelEdgeMargin(); }
-        private float screenshotBtnLeft() { return screenshotBtnRight() - panelDp(ACTION_BTN_WIDTH_DP); }
-        private float orientationBtnRight() { return screenshotBtnLeft() - panelDp(ACTION_BTN_GAP_DP); }
-        private float orientationBtnLeft() { return orientationBtnRight() - panelDp(ACTION_BTN_WIDTH_DP); }
-        private float inputModeBtnRight() { return orientationBtnLeft() - panelDp(ACTION_BTN_GAP_DP); }
-        private float inputModeBtnLeft() { return inputModeBtnRight() - panelDp(ACTION_BTN_WIDTH_DP); }
-        private float splitBtnRight() { return getWidth() - panelEdgeMargin(); }
-        private float splitBtnLeft() { return splitBtnRight() - panelDp(SPLIT_BTN_WIDTH_DP); }
-
         private float statusBarHeight() { return panelDp(48); }
         private float statusBarRevealZone() { return panelDp(3); }
 
+        private final class QuickPanelLayout {
+            final float width;
+            final float barHeight;
+            final float panelHeight;
+            final boolean twoColumn;
+            final RectF notifArea = new RectF();
+            final RectF notifHeaderAction = new RectF();
+            final RectF notifListArea = new RectF();
+            final RectF dpiBadgeRect = new RectF();
+            final float dpiLabelX;
+            final float dpiRowCenterY;
+            final float dpiSliderLeft;
+            final float dpiSliderRight;
+            final RectF editBtnRect = new RectF();
+            final RectF resetBtnRect = new RectF();
+            final ArrayList<QuickTileManager.TileSpec> tiles = new ArrayList<>();
+            final ArrayList<RectF> tileRects = new ArrayList<>();
+            final ArrayList<RectF> tileMoveLeftRects = new ArrayList<>();
+            final ArrayList<RectF> tileMoveRightRects = new ArrayList<>();
+            final float tilesDividerY;
+            final RectF appsArea = new RectF();
+            final ArrayList<ResolveInfo> apps = new ArrayList<>();
+            final ArrayList<RectF> appRects = new ArrayList<>();
+            final List<BoxScreenNotificationService.NotificationItem> notifications;
+            final ArrayList<RectF> notifCardRects = new ArrayList<>();
+            final ArrayList<RectF> notifCloseRects = new ArrayList<>();
+            final float maxNotifScroll;
+            final float maxAppsScroll;
+
+            QuickPanelLayout() {
+                width = getWidth();
+                barHeight = statusBarHeight();
+                float margin = panelEdgeMargin();
+                float gap = panelDp(8);
+                twoColumn = !portraitMode && width >= panelDp(760);
+                notifications = BoxScreenNotificationService.getSnapshot();
+                if (quickTileManager != null) {
+                    tiles.addAll(quickPanelEditMode
+                            ? quickTileManager.allTilesOrdered()
+                            : quickTileManager.enabledTiles());
+                }
+                apps.addAll(quickPanelApps());
+
+                float rightLeft;
+                float rightWidth;
+                if (twoColumn) {
+                    float leftWidth = Math.max(panelDp(280), Math.min(panelDp(440), (width - margin * 2f) * 0.40f));
+                    notifArea.set(margin, barHeight + gap, margin + leftWidth, barHeight + gap);
+                    rightLeft = notifArea.right + panelDp(16);
+                    rightWidth = Math.max(panelDp(300), width - margin - rightLeft);
+                } else {
+                    rightLeft = margin;
+                    rightWidth = Math.max(panelDp(200), width - margin * 2f);
+                }
+
+                // Controls top row: DPI + Edit (+ Reset in edit mode)
+                dpiLabelX = rightLeft;
+                dpiRowCenterY = barHeight + panelDp(28);
+                float editW = panelDp(58);
+                float editRight = rightLeft + rightWidth;
+                editBtnRect.set(editRight - editW, dpiRowCenterY - panelDp(14),
+                        editRight, dpiRowCenterY + panelDp(14));
+                if (quickPanelEditMode) {
+                    float resetW = panelDp(68);
+                    resetBtnRect.set(editBtnRect.left - gap - resetW, dpiRowCenterY - panelDp(14),
+                            editBtnRect.left - gap, dpiRowCenterY + panelDp(14));
+                }
+                float badgeLeft = dpiLabelX + panelDp(30);
+                float badgeRight = badgeLeft + panelDp(54);
+                dpiBadgeRect.set(badgeLeft, dpiRowCenterY - panelDp(12),
+                        badgeRight, dpiRowCenterY + panelDp(12));
+                float controlsRightBound = quickPanelEditMode ? resetBtnRect.left : editBtnRect.left;
+                dpiSliderLeft = badgeRight + panelDp(12);
+                dpiSliderRight = Math.max(dpiSliderLeft + 1f, controlsRightBound - panelDp(12));
+
+                // Quick tiles grid
+                int desiredCols = quickTileManager != null ? quickTileManager.getColumns() : QuickTileManager.DEFAULT_COLUMNS;
+                int tileCols = twoColumn ? desiredCols : Math.min(3, desiredCols);
+                tileCols = Math.max(1, Math.min(Math.max(1, tiles.size()), tileCols));
+                float tilesTop = barHeight + panelDp(56);
+                float tileH = quickPanelEditMode ? panelDp(64) : panelDp(54);
+                float tileW = (rightWidth - gap * (tileCols - 1)) / tileCols;
+                int tileRows = tiles.isEmpty() ? 0 : (tiles.size() + tileCols - 1) / tileCols;
+                for (int i = 0; i < tiles.size(); i++) {
+                    int r = i / tileCols;
+                    int c = i % tileCols;
+                    float l = rightLeft + c * (tileW + gap);
+                    float t = tilesTop + r * (tileH + gap);
+                    RectF rect = new RectF(l, t, l + tileW, t + tileH);
+                    tileRects.add(rect);
+                    if (quickPanelEditMode && quickTileManager != null
+                            && quickTileManager.isEnabled(tiles.get(i).id)) {
+                        float arrowW = Math.min(panelDp(26), tileW * 0.28f);
+                        float arrowH = panelDp(20);
+                        tileMoveLeftRects.add(new RectF(l + panelDp(4), rect.bottom - arrowH - panelDp(3),
+                                l + panelDp(4) + arrowW, rect.bottom - panelDp(3)));
+                        tileMoveRightRects.add(new RectF(rect.right - arrowW - panelDp(4),
+                                rect.bottom - arrowH - panelDp(3),
+                                rect.right - panelDp(4), rect.bottom - panelDp(3)));
+                    } else {
+                        tileMoveLeftRects.add(new RectF());
+                        tileMoveRightRects.add(new RectF());
+                    }
+                }
+                float tilesBottom = tileRows > 0
+                        ? tilesTop + tileRows * tileH + (tileRows - 1) * gap
+                        : tilesTop;
+
+                float maxPanelH = Math.max(0f, getHeight() - barHeight - panelDp(16));
+                if (!twoColumn) {
+                    // Portrait stacked: Notifications middle, Apps bottom
+                    float notifHeaderTop = tilesBottom + panelDp(10);
+                    notifArea.set(margin, notifHeaderTop, width - margin, notifHeaderTop + panelDp(185));
+                    float notifHeaderH = panelDp(30);
+                    notifHeaderAction.set(notifArea.right - panelDp(76), notifHeaderTop,
+                            notifArea.right, notifHeaderTop + notifHeaderH);
+                    notifListArea.set(notifArea.left, notifHeaderTop + notifHeaderH + panelDp(4),
+                            notifArea.right, notifArea.bottom);
+                    tilesDividerY = notifArea.bottom + panelDp(8);
+                    float appsTop = tilesDividerY + panelDp(8);
+                    float appH = panelDp(52);
+                    int appCols = Math.max(1, Math.min(Math.max(1, apps.size()),
+                            (int) ((rightWidth + gap) / (panelDp(118) + gap))));
+                    int appRows = apps.isEmpty() ? 0 : (apps.size() + appCols - 1) / appCols;
+                    float appsContentH = appRows > 0 ? appRows * appH + (appRows - 1) * gap : 0f;
+                    float desiredPanelH = (appsTop - barHeight) + appsContentH + margin;
+                    panelHeight = Math.min(maxPanelH, Math.max(panelDp(300), desiredPanelH));
+                    appsArea.set(margin, appsTop, width - margin, Math.max(appsTop, barHeight + panelHeight - margin));
+                    maxAppsScroll = Math.max(0f, appsContentH - appsArea.height());
+                    appsScrollY = Math.max(0f, Math.min(maxAppsScroll, appsScrollY));
+                    buildAppRects(rightLeft, rightWidth, appCols, appH, gap, appsTop - appsScrollY);
+                } else {
+                    tilesDividerY = tilesBottom + panelDp(10);
+                    float appsTop = tilesDividerY + panelDp(10);
+                    float appH = panelDp(54);
+                    int appCols = Math.max(1, Math.min(Math.max(1, apps.size()),
+                            (int) ((rightWidth + gap) / (panelDp(126) + gap))));
+                    int appRows = apps.isEmpty() ? 0 : (apps.size() + appCols - 1) / appCols;
+                    float appsContentH = appRows > 0 ? appRows * appH + (appRows - 1) * gap : 0f;
+                    float rightDesiredBottom = appsTop + Math.min(appsContentH, panelDp(190)) + margin;
+                    float desiredPanelH = Math.max(panelDp(360), rightDesiredBottom - barHeight);
+                    panelHeight = Math.min(maxPanelH, desiredPanelH);
+                    float panelBottom = barHeight + panelHeight;
+                    notifArea.bottom = Math.max(notifArea.top, panelBottom - margin);
+                    float notifHeaderH = panelDp(30);
+                    notifHeaderAction.set(notifArea.right - panelDp(76), notifArea.top,
+                            notifArea.right, notifArea.top + notifHeaderH);
+                    notifListArea.set(notifArea.left, notifArea.top + notifHeaderH + panelDp(6),
+                            notifArea.right, notifArea.bottom);
+                    appsArea.set(rightLeft, appsTop, rightLeft + rightWidth, Math.max(appsTop, panelBottom - margin));
+                    maxAppsScroll = Math.max(0f, appsContentH - appsArea.height());
+                    appsScrollY = Math.max(0f, Math.min(maxAppsScroll, appsScrollY));
+                    buildAppRects(rightLeft, rightWidth, appCols, appH, gap, appsTop - appsScrollY);
+                }
+
+                float cardH = panelDp(62);
+                float cardGap = panelDp(8);
+                float totalNotifH = notifications.isEmpty() ? 0f
+                        : notifications.size() * cardH + (notifications.size() - 1) * cardGap;
+                maxNotifScroll = Math.max(0f, totalNotifH - notifListArea.height());
+                notifScrollY = Math.max(0f, Math.min(maxNotifScroll, notifScrollY));
+                for (int i = 0; i < notifications.size(); i++) {
+                    float top = notifListArea.top - notifScrollY + i * (cardH + cardGap);
+                    RectF card = new RectF(notifListArea.left, top, notifListArea.right, top + cardH);
+                    notifCardRects.add(card);
+                    if (notifications.get(i).clearable) {
+                        float cSize = panelDp(22);
+                        notifCloseRects.add(new RectF(card.right - cSize - panelDp(6),
+                                card.top + panelDp(6),
+                                card.right - panelDp(6),
+                                card.top + panelDp(6) + cSize));
+                    } else {
+                        notifCloseRects.add(new RectF());
+                    }
+                }
+            }
+
+            private void buildAppRects(float leftEdge, float areaW, int cols, float appH, float gap, float startTop) {
+                float tileW = (areaW - gap * (cols - 1)) / cols;
+                for (int i = 0; i < apps.size(); i++) {
+                    int r = i / cols;
+                    int c = i % cols;
+                    float l = leftEdge + c * (tileW + gap);
+                    float t = startTop + r * (appH + gap);
+                    appRects.add(new RectF(l, t, l + tileW, t + appH));
+                }
+            }
+        }
+
         private float quickPanelHeight() {
-            int appCount = quickPanelApps().size();
-            int columns = quickPanelColumnCount(appCount);
-            int rows = (appCount + columns - 1) / columns;
-            float contentHeight = panelDp(120) + rows * panelDp(58)
-                    + Math.max(0, rows - 1) * panelDp(8) + panelDp(12);
-            return Math.min(Math.max(0, getHeight() - statusBarHeight()), contentHeight);
+            return new QuickPanelLayout().panelHeight;
         }
 
-        private int quickPanelColumnCount(int appCount) {
-            if (appCount <= 0) return 1;
-            float availableWidth = getWidth() - panelEdgeMargin() * 2f;
-            float gap = panelDp(8);
-            int columnsByWidth = Math.max(1, (int) ((availableWidth + gap) / (panelDp(128) + gap)));
-            return Math.min(appCount, columnsByWidth);
-        }
+        private float dpiSliderLeft() { return new QuickPanelLayout().dpiSliderLeft; }
 
-        private float quickPanelAppsTop() { return statusBarHeight() + panelDp(120); }
-
-        private float dpiSliderLeft() { return panelDp(114f); }
-
-        private float dpiSliderRight() { return Math.max(dpiSliderLeft() + 1, inputModeBtnLeft() - panelDp(12f)); }
+        private float dpiSliderRight() { return new QuickPanelLayout().dpiSliderRight; }
 
         private boolean inQuickBarRevealZone() {
             return virtualPointerY <= statusBarRevealZone();
@@ -3563,83 +3766,260 @@ public final class MainActivity extends Activity {
             return true;
         }
 
+        private boolean handleNativeStatusBarPull(MotionEvent event) {
+            if (!forwarding || statusBarVisible || quickPanelVisible) {
+                nativeBarPullTracking = false;
+                return false;
+            }
+            int action = event.getActionMasked();
+            if (action == MotionEvent.ACTION_DOWN) {
+                nativeBarPullTracking = (event.getButtonState() & MotionEvent.BUTTON_PRIMARY) != 0
+                        && virtualPointerY <= statusBarHeight();
+                nativeBarPullDownY = virtualPointerY;
+                return false;
+            }
+            if (action == MotionEvent.ACTION_MOVE && nativeBarPullTracking) {
+                if (virtualPointerY - nativeBarPullDownY >= panelDp(24)) {
+                    nativeBarPullTracking = false;
+                    cancelTouchGesture();
+                    quickPanelVisible = true;
+                    statusBarVisible = true;
+                    panelPointerDown = false;
+                    scheduleGlassBackdropRefresh(true);
+                    invalidate();
+                    return true;
+                }
+                return false;
+            }
+            if (action == MotionEvent.ACTION_UP || action == MotionEvent.ACTION_CANCEL) {
+                nativeBarPullTracking = false;
+            }
+            return false;
+        }
+
+        private void handleQuickUiScroll(float x, float y, float delta) {
+            if (delta == 0f) return;
+            if (quickPanelVisible) {
+                QuickPanelLayout layout = new QuickPanelLayout();
+                if (layout.notifListArea.contains(x, y) && layout.maxNotifScroll > 0f) {
+                    notifScrollY = Math.max(0f, Math.min(layout.maxNotifScroll,
+                            notifScrollY - delta * panelDp(44)));
+                    invalidate();
+                    return;
+                }
+                if (layout.appsArea.contains(x, y) && layout.maxAppsScroll > 0f) {
+                    appsScrollY = Math.max(0f, Math.min(layout.maxAppsScroll,
+                            appsScrollY - delta * panelDp(44)));
+                    invalidate();
+                    return;
+                }
+            }
+            adjustVolume(delta > 0 ? 1 : -1);
+        }
+
         private int hitQuickControl(float x, float y) {
-            float width = getWidth();
             float barHeight = statusBarHeight();
             if (y <= barHeight) return hitStatusBarControl(x);
-            if (!quickPanelVisible || y > barHeight + quickPanelHeight()) return PANEL_NONE;
-            float controlsTop = barHeight + panelDp(8);
-            float controlsBottom = barHeight + panelDp(64);
-            if (y >= controlsTop && y <= controlsBottom) {
-                if (x >= screenshotBtnLeft() && x <= screenshotBtnRight()) {
-                    return PANEL_SCREENSHOT;
-                }
-                if (x >= orientationBtnLeft() && x <= orientationBtnRight()) {
-                    return PANEL_ORIENTATION;
-                }
-                if (x >= inputModeBtnLeft() && x <= inputModeBtnRight()) {
-                    return PANEL_INPUT_MODE;
-                }
-                if (x >= dpiSliderLeft() && x <= dpiSliderRight()) return PANEL_DPI_SLIDER;
-                return PANEL_NONE;
+            if (!quickPanelVisible) return PANEL_NONE;
+            QuickPanelLayout layout = new QuickPanelLayout();
+            if (y > barHeight + layout.panelHeight) return PANEL_NONE;
+
+            if (layout.editBtnRect.contains(x, y)) return PANEL_TILE_EDIT;
+            if (quickPanelEditMode && layout.resetBtnRect.contains(x, y)) return PANEL_TILE_RESET;
+            if (x >= layout.dpiSliderLeft - panelDp(6) && x <= layout.dpiSliderRight + panelDp(6)
+                    && Math.abs(y - layout.dpiRowCenterY) <= panelDp(18)) {
+                return PANEL_DPI_SLIDER;
             }
-            float compatCenterY = barHeight + panelDp(91);
-            if (!splitActive && currentVirtualPackage != null && !captureBlockedDisplay
-                    && x >= splitBtnLeft() - panelDp(4f) && x <= splitBtnRight() + panelDp(4f)
-                    && Math.abs(y - compatCenterY) <= panelDp(18f)) return PANEL_SPLIT;
-            if (y >= compatCenterY - panelDp(17) && y <= compatCenterY + panelDp(17)) {
-                return PANEL_DENSITY_COMPAT;
+
+            if (layout.notifHeaderAction.contains(x, y)) {
+                if (!BoxScreenNotificationService.isPermissionGranted(getContext())) {
+                    return PANEL_NOTIF_GRANT;
+                }
+                return PANEL_NOTIF_CLEAR_ALL;
             }
-            float appsTop = quickPanelAppsTop();
-            float tileHeight = panelDp(58);
-            float gap = panelDp(8);
-            if (y >= appsTop) {
-                int row = (int) ((y - appsTop) / (tileHeight + gap));
-                ArrayList<ResolveInfo> apps = quickPanelApps();
-                int columns = quickPanelColumnCount(apps.size());
-                float horizontalPadding = panelEdgeMargin();
-                float tileGap = panelDp(8);
-                float tileWidth = (width - horizontalPadding * 2f - tileGap * (columns - 1)) / columns;
-                float offsetX = x - horizontalPadding;
-                if (offsetX < 0 || tileWidth <= 0) return PANEL_NONE;
-                int column = (int) (offsetX / (tileWidth + tileGap));
-                if (column >= columns || offsetX - column * (tileWidth + tileGap) > tileWidth) return PANEL_NONE;
-                int index = row * columns + column;
-                if (index >= 0 && index < apps.size()) return PANEL_APP_BASE + index;
+            if (layout.notifListArea.contains(x, y)) {
+                for (int i = 0; i < layout.notifCardRects.size(); i++) {
+                    if (layout.notifCloseRects.get(i).contains(x, y)) {
+                        return PANEL_NOTIF_CLEAR_BASE + i;
+                    }
+                    if (layout.notifCardRects.get(i).contains(x, y)) {
+                        return PANEL_NOTIF_BASE + i;
+                    }
+                }
+            }
+
+            for (int i = 0; i < layout.tileRects.size(); i++) {
+                if (quickPanelEditMode) {
+                    if (layout.tileMoveLeftRects.get(i).contains(x, y)) {
+                        return PANEL_TILE_MOVE_LEFT_BASE + i;
+                    }
+                    if (layout.tileMoveRightRects.get(i).contains(x, y)) {
+                        return PANEL_TILE_MOVE_RIGHT_BASE + i;
+                    }
+                }
+                if (layout.tileRects.get(i).contains(x, y)) {
+                    return PANEL_TILE_BASE + i;
+                }
+            }
+
+            if (layout.appsArea.contains(x, y)) {
+                for (int i = 0; i < layout.appRects.size(); i++) {
+                    if (layout.appRects.get(i).contains(x, y)) {
+                        return PANEL_APP_BASE + i;
+                    }
+                }
             }
             return PANEL_NONE;
         }
 
         private void activateQuickControl(int control, float x) {
-            if (control == PANEL_SPLIT) {
-                quickPanelVisible = statusBarVisible = false;
-                splitPickerOffset = 0;
-                splitPickerCache = null;
-                if (splitActive) expandCurrentSplit();
-                else updateSplit(null);
-            } else if (control == PANEL_VOLUME_SLIDER) setStatusVolumeFromPointer(x);
-            else if (control == PANEL_DPI_SLIDER) setDensityFromPointer(x, true);
-            else if (control == PANEL_ORIENTATION) setPortraitMode(!portraitMode);
-            else if (control == PANEL_INPUT_MODE) toggleCurrentInputMode();
-            else if (control == PANEL_DENSITY_COMPAT) toggleDensityCompat();
-            else if (control == PANEL_SCREENSHOT) {
-                Log.i(TAG, "quick panel screenshot button activated x=" + x);
-                quickPanelVisible = false;
-                statusBarVisible = false;
-                clearGlassBackdrop();
-                captureVirtualScreen();
+            if (control == PANEL_VOLUME_SLIDER) {
+                setStatusVolumeFromPointer(x);
+            } else if (control == PANEL_DPI_SLIDER) {
+                setDensityFromPointer(x, true);
             } else if (control == PANEL_APPS) {
                 quickPanelVisible = true;
                 statusBarVisible = true;
                 scheduleGlassBackdropRefresh(true);
             } else if (control == PANEL_CLOSE_APP) {
                 closeCurrentVirtualApp();
+            } else if (control == PANEL_TILE_EDIT) {
+                quickPanelEditMode = !quickPanelEditMode;
+            } else if (control == PANEL_TILE_RESET) {
+                if (quickTileManager != null) quickTileManager.resetDefaults();
+            } else if (control == PANEL_NOTIF_CLEAR_ALL) {
+                BoxScreenNotificationService.clearAllClearable();
+            } else if (control == PANEL_NOTIF_GRANT) {
+                quickPanelVisible = false;
+                statusBarVisible = false;
+                clearGlassBackdrop();
+                grantOrOpenNotificationAccess();
+            } else if (control >= PANEL_NOTIF_CLEAR_BASE) {
+                int idx = control - PANEL_NOTIF_CLEAR_BASE;
+                List<BoxScreenNotificationService.NotificationItem> items =
+                        BoxScreenNotificationService.getSnapshot();
+                if (idx >= 0 && idx < items.size()) {
+                    BoxScreenNotificationService.dismiss(items.get(idx).key);
+                }
+            } else if (control >= PANEL_NOTIF_BASE) {
+                int idx = control - PANEL_NOTIF_BASE;
+                List<BoxScreenNotificationService.NotificationItem> items =
+                        BoxScreenNotificationService.getSnapshot();
+                if (idx >= 0 && idx < items.size()) {
+                    BoxScreenNotificationService.NotificationItem item = items.get(idx);
+                    quickPanelVisible = false;
+                    statusBarVisible = false;
+                    quickPanelEditMode = false;
+                    clearGlassBackdrop();
+                    if (!BoxScreenNotificationService.openOnDisplay(getContext(), item, virtualDisplayId)) {
+                        launchPackage(item.packageName, null);
+                    }
+                }
+            } else if (control >= PANEL_TILE_MOVE_RIGHT_BASE) {
+                int idx = control - PANEL_TILE_MOVE_RIGHT_BASE;
+                if (quickTileManager != null) {
+                    List<QuickTileManager.TileSpec> ordered = quickTileManager.allTilesOrdered();
+                    if (idx >= 0 && idx < ordered.size()) {
+                        quickTileManager.moveEnabledTile(ordered.get(idx).id, 1);
+                    }
+                }
+            } else if (control >= PANEL_TILE_MOVE_LEFT_BASE) {
+                int idx = control - PANEL_TILE_MOVE_LEFT_BASE;
+                if (quickTileManager != null) {
+                    List<QuickTileManager.TileSpec> ordered = quickTileManager.allTilesOrdered();
+                    if (idx >= 0 && idx < ordered.size()) {
+                        quickTileManager.moveEnabledTile(ordered.get(idx).id, -1);
+                    }
+                }
+            } else if (control >= PANEL_TILE_BASE) {
+                int idx = control - PANEL_TILE_BASE;
+                if (quickTileManager != null) {
+                    List<QuickTileManager.TileSpec> list = quickPanelEditMode
+                            ? quickTileManager.allTilesOrdered()
+                            : quickTileManager.enabledTiles();
+                    if (idx >= 0 && idx < list.size()) {
+                        QuickTileManager.TileSpec spec = list.get(idx);
+                        if (quickPanelEditMode) {
+                            quickTileManager.setEnabled(spec.id, !quickTileManager.isEnabled(spec.id));
+                        } else {
+                            activateQuickTile(spec);
+                        }
+                    }
+                }
             } else if (control >= PANEL_RECENT_APP_BASE) {
                 launchRecentApp(control - PANEL_RECENT_APP_BASE);
-            } else if (control >= PANEL_APP_BASE) {
+            } else if (control >= PANEL_APP_BASE && control < PANEL_TILE_EDIT) {
                 launchQuickPanelApp(control - PANEL_APP_BASE);
             }
             invalidate();
+        }
+
+        private void activateQuickTile(QuickTileManager.TileSpec spec) {
+            if (spec.systemToggle) {
+                quickTileManager.toggleSystemTile(spec.id, displayService, this::invalidate);
+                return;
+            }
+            switch (spec.id) {
+                case QuickTileManager.ID_INPUT_MODE:
+                    toggleCurrentInputMode();
+                    break;
+                case QuickTileManager.ID_ORIENTATION:
+                    setPortraitMode(!portraitMode);
+                    break;
+                case QuickTileManager.ID_SCREENSHOT:
+                    quickPanelVisible = false;
+                    statusBarVisible = false;
+                    quickPanelEditMode = false;
+                    clearGlassBackdrop();
+                    captureVirtualScreen();
+                    break;
+                case QuickTileManager.ID_SPLIT:
+                    quickPanelVisible = statusBarVisible = false;
+                    quickPanelEditMode = false;
+                    splitPickerOffset = 0;
+                    splitPickerCache = null;
+                    if (splitActive) expandCurrentSplit();
+                    else updateSplit(null);
+                    break;
+                case QuickTileManager.ID_DENSITY_COMPAT:
+                    toggleDensityCompat();
+                    break;
+                default:
+                    break;
+            }
+        }
+
+        private boolean isQuickTileActive(String id) {
+            switch (id) {
+                case QuickTileManager.ID_INPUT_MODE:
+                    return inputSettingsPackage() == null || isTouchMode(inputSettingsPackage());
+                case QuickTileManager.ID_ORIENTATION:
+                    return portraitMode;
+                case QuickTileManager.ID_SPLIT:
+                    return splitActive;
+                case QuickTileManager.ID_DENSITY_COMPAT:
+                    return currentVirtualPackage != null && densityCompatPackages.contains(currentVirtualPackage);
+                case QuickTileManager.ID_SCREENSHOT:
+                    return false;
+                default:
+                    return quickTileManager != null && quickTileManager.isSystemTileActive(id);
+            }
+        }
+
+        private Drawable cachedNotifIcon(String pkg) {
+            if (pkg == null) return null;
+            Drawable cached = notifIconCache.get(pkg);
+            if (cached != null) return cached;
+            Drawable loaded = BoxScreenNotificationService.loadPackageIcon(getContext(), pkg);
+            if (loaded != null) notifIconCache.put(pkg, loaded);
+            return loaded;
+        }
+
+        private String formatNotifTime(long postTimeMs) {
+            long diffSec = Math.max(0L, (System.currentTimeMillis() - postTimeMs) / 1000L);
+            if (diffSec < 60L) return "刚刚";
+            if (diffSec < 3600L) return (diffSec / 60L) + "分钟前";
+            return android.text.format.DateFormat.format("HH:mm", postTimeMs).toString();
         }
 
         private void setMusicVolume(AudioManager audio, int targetIndex) {
@@ -3832,22 +4212,15 @@ public final class MainActivity extends Activity {
                 return new PanelAppDrag(task.packageName, null, task.taskId, true, task.isSplitPair(),
                         pillLeft, pillTop, pillRight, pillBottom);
             }
-            if (control < PANEL_APP_BASE || control >= PANEL_RECENT_APP_BASE) return null;
-            ArrayList<ResolveInfo> apps = quickPanelApps();
+            if (control < PANEL_APP_BASE || control >= PANEL_TILE_EDIT) return null;
+            QuickPanelLayout layout = new QuickPanelLayout();
             int index = control - PANEL_APP_BASE;
-            if (index < 0 || index >= apps.size()) return null;
-            int columns = quickPanelColumnCount(apps.size());
-            float horizontalPadding = panelEdgeMargin();
-            float gap = panelDp(8);
-            float tileWidth = (getWidth() - horizontalPadding * 2f - gap * (columns - 1)) / columns;
-            float left = horizontalPadding + (index % columns) * (tileWidth + gap);
-            float top = quickPanelAppsTop() + (index / columns) * (panelDp(58) + panelDp(8));
-            float right = left + tileWidth;
-            float bottom = top + panelDp(58);
-            if (x < left || x > right || y < top || y > bottom) return null;
-            ResolveInfo app = apps.get(index);
+            if (index < 0 || index >= layout.appRects.size()) return null;
+            RectF rect = layout.appRects.get(index);
+            if (!rect.contains(x, y)) return null;
+            ResolveInfo app = layout.apps.get(index);
             return new PanelAppDrag(app.activityInfo.packageName, app.activityInfo.name, -1, false, false,
-                    left, top, right, bottom);
+                    rect.left, rect.top, rect.right, rect.bottom);
         }
 
         private boolean performPanelAppDrop(float x, float y) {
@@ -4878,7 +5251,8 @@ public final class MainActivity extends Activity {
             }
 
             if (quickPanelVisible) {
-                float bottom = barHeight + quickPanelHeight();
+                QuickPanelLayout layout = new QuickPanelLayout();
+                float bottom = barHeight + layout.panelHeight;
                 drawPanelElevationShadow(canvas, width, bottom, t, true);
 
                 if (t.glass) {
@@ -4901,208 +5275,7 @@ public final class MainActivity extends Activity {
                     panelPaint.setColor(t.cardBorder);
                     canvas.drawRect(0f, bottom - oneDp, width, bottom, panelPaint);
                 }
-
-                ArrayList<ResolveInfo> apps = quickPanelApps();
-                float controlsTop = barHeight + panelDp(8);
-                float controlsBottom = barHeight + panelDp(64);
-                float controlsCenterY = barHeight + panelDp(36);
-                float btnTop = controlsTop + panelDp(8);
-                float btnBottom = controlsBottom - panelDp(8);
-                float btnRx = panelDp(t.glass ? 10 : 8);
-                boolean touchMode = inputSettingsPackage() == null || isTouchMode(inputSettingsPackage());
-                boolean pressInput = panelPointerDown && panelPressedControl == PANEL_INPUT_MODE;
-                boolean pressOrient = panelPointerDown && panelPressedControl == PANEL_ORIENTATION;
-                boolean pressShot = panelPointerDown && panelPressedControl == PANEL_SCREENSHOT;
-
-                // Left DPI label + embossed blue badge
-                panelTextPaint.setColor(t.textSecondary);
-                panelTextPaint.setTextSize(panelDp(13));
-                panelTextPaint.setTextAlign(Paint.Align.LEFT);
-                applyGlassTextHalo(t.glass, t.darkFactor);
-                canvas.drawText("DPI", panelEdgeMargin(), controlsCenterY + panelDp(5), panelTextPaint);
-                panelTextPaint.clearShadowLayer();
-
-                if (t.glass) {
-                    drawGlassControlRect(canvas, t, panelDp(42), controlsCenterY - panelDp(12),
-                            panelDp(100), controlsCenterY + panelDp(12), panelDp(7),
-                            t.accentBlueSoftBg, t.accentBlueSoftBg, t.accentBlueSoftBorder);
-                } else {
-                    drawSmartisanRect(canvas, panelDp(42), controlsCenterY - panelDp(12),
-                            panelDp(100), controlsCenterY + panelDp(12), panelDp(7),
-                            t.accentBlueSoftBg, t.accentBlueSoftBg, t.accentBlueSoftBorder, 0);
-                }
-                panelTextPaint.setColor(t.accentBlueText);
-                panelTextPaint.setTextSize(panelDp(12));
-                panelTextPaint.setTextAlign(Paint.Align.CENTER);
-                canvas.drawText(String.valueOf(densityDpi), panelDp(71),
-                        controlsCenterY + panelDp(4.5f), panelTextPaint);
-
-                // DPI slider
-                float sliderLeft = dpiSliderLeft();
-                float sliderRight = dpiSliderRight();
-                float densityRatio = (densityDpi - 140) / 460f;
-                drawSmartisanCanvasSlider(canvas, t, sliderLeft, sliderRight,
-                        controlsCenterY, densityRatio, false,
-                        panelPointerDown && panelPressedControl == PANEL_DPI_SLIDER);
-
-                // Uniform 44dp wide action buttons (touch/mouse, orientation, screenshot)
-                float inputLeft = inputModeBtnLeft();
-                float inputRight = inputModeBtnRight();
-                if (touchMode) {
-                    int bTop = pressInput ? t.btnPressedTop : t.accentBlueSoftBg;
-                    int bBot = pressInput ? t.btnPressedBottom : t.accentBlueSoftBg;
-                    if (t.glass) {
-                        drawGlassControlRect(canvas, t, inputLeft, btnTop, inputRight, btnBottom, btnRx,
-                                bTop, bBot, t.accentBlueSoftBorder);
-                    } else {
-                        drawSmartisanRect(canvas, inputLeft, btnTop, inputRight, btnBottom, btnRx,
-                                bTop, bBot, t.accentBlueSoftBorder, t.btnShadow);
-                    }
-                    drawInputModeIcon(canvas, (inputLeft + inputRight) / 2f, controlsCenterY, true, t.accentBlueText);
-                } else {
-                    int bTop = pressInput ? t.softRedPressedTop : t.softRedTop;
-                    int bBot = pressInput ? t.softRedPressedBottom : t.softRedBottom;
-                    if (t.glass) {
-                        drawGlassControlRect(canvas, t, inputLeft, btnTop, inputRight, btnBottom, btnRx,
-                                bTop, bBot, t.softRedBorder);
-                    } else {
-                        drawSmartisanRect(canvas, inputLeft, btnTop, inputRight, btnBottom, btnRx,
-                                bTop, bBot, t.softRedBorder, t.btnShadow);
-                    }
-                    drawInputModeIcon(canvas, (inputLeft + inputRight) / 2f, controlsCenterY, false, t.softRedText);
-                }
-
-                float orientLeft = orientationBtnLeft();
-                float orientRight = orientationBtnRight();
-                if (t.glass) {
-                    drawGlassControlRect(canvas, t, orientLeft, btnTop, orientRight, btnBottom, btnRx,
-                            pressOrient ? t.btnPressedTop : t.btnTop,
-                            pressOrient ? t.btnPressedBottom : t.btnBottom,
-                            pressOrient ? t.btnPressedBorder : t.btnBorder);
-                } else {
-                    drawSmartisanRect(canvas, orientLeft, btnTop, orientRight, btnBottom, btnRx,
-                            pressOrient ? t.btnPressedTop : t.btnTop,
-                            pressOrient ? t.btnPressedBottom : t.btnBottom,
-                            pressOrient ? t.btnPressedBorder : t.btnBorder, t.btnShadow);
-                }
-                drawOrientationIcon(canvas, (orientLeft + orientRight) / 2f, controlsCenterY, t.textPrimary);
-
-                float shotLeft = screenshotBtnLeft();
-                float shotRight = screenshotBtnRight();
-                if (t.glass) {
-                    drawGlassControlRect(canvas, t, shotLeft, btnTop, shotRight, btnBottom, btnRx,
-                            pressShot ? t.btnPressedTop : t.btnTop,
-                            pressShot ? t.btnPressedBottom : t.btnBottom,
-                            pressShot ? t.btnPressedBorder : t.btnBorder);
-                } else {
-                    drawSmartisanRect(canvas, shotLeft, btnTop, shotRight, btnBottom, btnRx,
-                            pressShot ? t.btnPressedTop : t.btnTop,
-                            pressShot ? t.btnPressedBottom : t.btnBottom,
-                            pressShot ? t.btnPressedBorder : t.btnBorder, t.btnShadow);
-                }
-                drawPanelVectorIcon(canvas, R.drawable.ic_screenshot,
-                        (shotLeft + shotRight) / 2f, controlsCenterY, panelDp(21), t.textPrimary);
-
-                // Hairline divider separating row 1 and row 2
-                panelPaint.setShader(null);
-                panelPaint.setColor(t.divider);
-                canvas.drawRect(panelEdgeMargin(), barHeight + panelDp(68),
-                        width - panelEdgeMargin(), barHeight + panelDp(68) + oneDp, panelPaint);
-
-                float compatY = barHeight + panelDp(91);
-                // Split button: authentic Smartisan Crimson Red beveled CTA
-                if (!splitActive && currentVirtualPackage != null && !captureBlockedDisplay) {
-                    boolean pressSplit = panelPointerDown && panelPressedControl == PANEL_SPLIT;
-                    float sLeft = splitBtnLeft();
-                    float sRight = splitBtnRight();
-                    if (t.glass) {
-                        drawGlassControlRect(canvas, t, sLeft, compatY - panelDp(16),
-                                sRight, compatY + panelDp(16), panelDp(10),
-                                pressSplit ? t.accentRedPressedTop : t.accentRedTop,
-                                pressSplit ? t.accentRedPressedBottom : t.accentRedBottom,
-                                pressSplit ? t.accentRedPressedBorder : t.accentRedBorder);
-                    } else {
-                        drawSmartisanRect(canvas, sLeft, compatY - panelDp(16),
-                                sRight, compatY + panelDp(16), panelDp(8),
-                                pressSplit ? t.accentRedPressedTop : t.accentRedTop,
-                                pressSplit ? t.accentRedPressedBottom : t.accentRedBottom,
-                                pressSplit ? t.accentRedPressedBorder : t.accentRedBorder, t.btnShadow);
-                    }
-                    panelTextPaint.setColor(0xffffffff);
-                    panelTextPaint.setTextSize(panelDp(13));
-                    panelTextPaint.setTextAlign(Paint.Align.CENTER);
-                    canvas.drawText("分屏", (sLeft + sRight) / 2f, compatY + panelDp(4.5f), panelTextPaint);
-                }
-
-                boolean compat = currentVirtualPackage != null && densityCompatPackages.contains(currentVirtualPackage);
-                panelTextPaint.setTextSize(panelDp(13));
-                panelTextPaint.setTextAlign(Paint.Align.LEFT);
-                panelTextPaint.setColor(t.textPrimary);
-                String compatLabel = "主屏 DPI 同步 · 当前应用";
-                applyGlassTextHalo(t.glass, t.darkFactor);
-                canvas.drawText(compatLabel, panelEdgeMargin(), compatY - panelDp(2), panelTextPaint);
-                panelTextPaint.setTextSize(panelDp(10));
-                panelTextPaint.setColor(t.textMuted);
-                canvas.drawText("手机主屏显示大小会变化", panelEdgeMargin(), compatY + panelDp(12), panelTextPaint);
-                panelTextPaint.clearShadowLayer();
-
-                panelTextPaint.setTextSize(panelDp(13));
-                float compatLabelRight = panelEdgeMargin() + panelTextPaint.measureText(compatLabel);
-                float compatSwitchLeft = compatLabelRight + panelDp(12);
-                float compatSwitchRight = compatSwitchLeft + panelDp(40);
-                drawSmartisanCanvasSwitch(canvas, t, compatSwitchLeft, compatSwitchRight, compatY, compat);
-
-                // Shortcut app grid cards with real app icons
-                float tileTop = quickPanelAppsTop();
-                float tileHeight = panelDp(58);
-                float gap = panelDp(8);
-                float horizontalPadding = panelEdgeMargin();
-                float tileGap = panelDp(8);
-                int columns = quickPanelColumnCount(apps.size());
-                float tileWidth = (width - horizontalPadding * 2f - tileGap * (columns - 1)) / columns;
-                float iconSize = panelDp(30);
-                for (int i = 0; i < apps.size(); i++) {
-                    int row = i / columns;
-                    int column = i % columns;
-                    float left = horizontalPadding + column * (tileWidth + tileGap);
-                    float top = tileTop + row * (tileHeight + gap);
-                    boolean pressedTile = panelPointerDown && panelPressedControl == PANEL_APP_BASE + i;
-                    int tileTopColor = pressedTile ? t.btnPressedTop
-                            : (t.glass ? LiquidGlassEngine.LiquidGlassParams.lerpColor(0xa8ffffff, 0x2affffff, t.darkFactor)
-                                    : (t.isDark ? t.cardBg : 0xfffafafb));
-                    int tileBotColor = pressedTile ? t.btnPressedBottom
-                            : (t.glass ? LiquidGlassEngine.LiquidGlassParams.lerpColor(0x80f0f5fc, 0x18ffffff, t.darkFactor)
-                                    : (t.isDark ? 0xff2f3237 : 0xfff4f5f7));
-                    if (t.glass) {
-                        drawGlassControlRect(canvas, t, left, top, left + tileWidth, top + tileHeight,
-                                panelDp(11), tileTopColor, tileBotColor, t.cardBorder);
-                    } else {
-                        drawSmartisanRect(canvas, left, top, left + tileWidth, top + tileHeight, panelDp(8),
-                                tileTopColor, tileBotColor, t.cardBorder, t.cardShadow);
-                    }
-
-                    ResolveInfo app = apps.get(i);
-                    float iLeft = left + panelDp(10);
-                    float iTop = top + (tileHeight - iconSize) / 2f;
-                    try {
-                        drawIconOriginal(canvas, launcherIcon(app),
-                                iLeft, iTop, iLeft + iconSize, iTop + iconSize);
-                    } catch (RuntimeException ignored) { }
-
-                    panelTextPaint.setColor(t.textPrimary);
-                    panelTextPaint.setTextSize(panelDp(13));
-                    panelTextPaint.setTextAlign(Paint.Align.LEFT);
-                    String label = panelDisplayLabel(app, tileWidth - panelDp(42));
-                    canvas.drawText(label, left + panelDp(48),
-                            top + tileHeight / 2f + panelDp(4.5f), panelTextPaint);
-
-                    if (favoritePackages.contains(app.activityInfo.packageName)) {
-                        panelPaint.setShader(null);
-                        panelPaint.setColor(t.accentRedTop);
-                        canvas.drawCircle(left + tileWidth - panelDp(9), top + panelDp(9),
-                                panelDp(3), panelPaint);
-                    }
-                }
+                drawQuickPanelContent(canvas, t, layout, oneDp);
             }
 
             if (statusBarVisible) {
@@ -5245,14 +5418,266 @@ public final class MainActivity extends Activity {
             } catch (RuntimeException ignored) { }
         }
 
-        private void drawInputModeIcon(Canvas canvas, float cx, float cy, boolean touchMode, int tintColor) {
-            drawPanelVectorIcon(canvas,
-                    touchMode ? R.drawable.ic_touch_app : R.drawable.ic_input_mouse,
-                    cx, cy, panelDp(21), tintColor);
+        private void drawQuickPanelContent(Canvas canvas, SmartisanPalette t,
+                QuickPanelLayout layout, float oneDp) {
+            drawNotificationsSection(canvas, t, layout);
+
+            if (layout.twoColumn) {
+                panelPaint.setShader(null);
+                panelPaint.setStyle(Paint.Style.FILL);
+                panelPaint.setColor(t.divider);
+                float divX = layout.notifArea.right + panelDp(8);
+                canvas.drawRect(divX, layout.barHeight + panelDp(10), divX + oneDp,
+                        layout.barHeight + layout.panelHeight - panelEdgeMargin(), panelPaint);
+            }
+
+            // DPI label + badge + slider + Edit/Reset buttons
+            panelTextPaint.setColor(t.textSecondary);
+            panelTextPaint.setTextSize(panelDp(12.5f));
+            panelTextPaint.setTextAlign(Paint.Align.LEFT);
+            applyGlassTextHalo(t.glass, t.darkFactor);
+            canvas.drawText("DPI", layout.dpiLabelX, layout.dpiRowCenterY + panelDp(4.5f), panelTextPaint);
+            panelTextPaint.clearShadowLayer();
+
+            drawPanelCard(canvas, t, layout.dpiBadgeRect, panelDp(7),
+                    t.accentBlueSoftBg, t.accentBlueSoftBg, t.accentBlueSoftBorder, 0);
+            panelTextPaint.setColor(t.accentBlueText);
+            panelTextPaint.setTextSize(panelDp(11.5f));
+            panelTextPaint.setTextAlign(Paint.Align.CENTER);
+            canvas.drawText(String.valueOf(densityDpi), layout.dpiBadgeRect.centerX(),
+                    layout.dpiRowCenterY + panelDp(4f), panelTextPaint);
+
+            float densityRatio = (densityDpi - 140) / 460f;
+            drawSmartisanCanvasSlider(canvas, t, layout.dpiSliderLeft, layout.dpiSliderRight,
+                    layout.dpiRowCenterY, densityRatio, false,
+                    panelPointerDown && panelPressedControl == PANEL_DPI_SLIDER);
+
+            if (quickPanelEditMode) {
+                drawPanelPillButton(canvas, t, layout.resetBtnRect, "恢复默认",
+                        false, panelPointerDown && panelPressedControl == PANEL_TILE_RESET);
+            }
+            drawPanelPillButton(canvas, t, layout.editBtnRect, quickPanelEditMode ? "完成" : "定制",
+                    quickPanelEditMode, panelPointerDown && panelPressedControl == PANEL_TILE_EDIT);
+
+            drawQuickTilesGrid(canvas, t, layout);
+
+            panelPaint.setShader(null);
+            panelPaint.setStyle(Paint.Style.FILL);
+            panelPaint.setColor(t.divider);
+            float divLeft = layout.twoColumn ? layout.dpiLabelX : panelEdgeMargin();
+            float divRight = layout.width - panelEdgeMargin();
+            canvas.drawRect(divLeft, layout.tilesDividerY, divRight, layout.tilesDividerY + oneDp, panelPaint);
+
+            drawQuickAppsGrid(canvas, t, layout);
         }
 
-        private void drawOrientationIcon(Canvas canvas, float cx, float cy, int tintColor) {
-            drawPanelVectorIcon(canvas, R.drawable.ic_screen_orientation, cx, cy, panelDp(21), tintColor);
+        private void drawPanelCard(Canvas canvas, SmartisanPalette t, RectF rect, float radius,
+                int topColor, int botColor, int borderColor, int shadowColor) {
+            if (t.glass) {
+                drawGlassControlRect(canvas, t, rect.left, rect.top, rect.right, rect.bottom,
+                        radius, topColor, botColor, borderColor);
+            } else {
+                drawSmartisanRect(canvas, rect.left, rect.top, rect.right, rect.bottom,
+                        radius, topColor, botColor, borderColor, shadowColor);
+            }
+        }
+
+        private void drawPanelPillButton(Canvas canvas, SmartisanPalette t, RectF rect,
+                String label, boolean active, boolean pressed) {
+            int topC = active ? t.accentBlueSoftBg : (pressed ? t.btnPressedTop : t.btnTop);
+            int botC = active ? t.accentBlueSoftBg : (pressed ? t.btnPressedBottom : t.btnBottom);
+            int borderC = active ? t.accentBlueSoftBorder : (pressed ? t.btnPressedBorder : t.btnBorder);
+            drawPanelCard(canvas, t, rect, panelDp(8), topC, botC, borderC, t.btnShadow);
+            panelTextPaint.setColor(active ? t.accentBlueText : t.textPrimary);
+            panelTextPaint.setTextSize(panelDp(11.5f));
+            panelTextPaint.setTextAlign(Paint.Align.CENTER);
+            canvas.drawText(label, rect.centerX(), rect.centerY() + panelDp(4f), panelTextPaint);
+        }
+
+        private void drawNotificationsSection(Canvas canvas, SmartisanPalette t, QuickPanelLayout layout) {
+            boolean granted = BoxScreenNotificationService.isPermissionGranted(getContext());
+            panelTextPaint.setColor(t.textPrimary);
+            panelTextPaint.setTextSize(panelDp(13));
+            panelTextPaint.setTextAlign(Paint.Align.LEFT);
+            applyGlassTextHalo(t.glass, t.darkFactor);
+            String title = granted && !layout.notifications.isEmpty()
+                    ? "通知 (" + layout.notifications.size() + ")" : "通知";
+            canvas.drawText(title, layout.notifArea.left, layout.notifHeaderAction.centerY() + panelDp(4.5f),
+                    panelTextPaint);
+            panelTextPaint.clearShadowLayer();
+
+            if (!granted) {
+                drawPanelPillButton(canvas, t, layout.notifHeaderAction, "授权读取",
+                        true, panelPointerDown && panelPressedControl == PANEL_NOTIF_GRANT);
+            } else if (!layout.notifications.isEmpty()) {
+                drawPanelPillButton(canvas, t, layout.notifHeaderAction, "全部清除",
+                        false, panelPointerDown && panelPressedControl == PANEL_NOTIF_CLEAR_ALL);
+            }
+
+            if (layout.notifications.isEmpty()) {
+                panelTextPaint.setColor(t.textMuted);
+                panelTextPaint.setTextSize(panelDp(12));
+                panelTextPaint.setTextAlign(Paint.Align.CENTER);
+                String emptyMsg = granted ? "暂无通知" : "点击右上角「授权读取」即可查看与清除通知";
+                canvas.drawText(emptyMsg, layout.notifListArea.centerX(),
+                        layout.notifListArea.centerY() + panelDp(4f), panelTextPaint);
+                return;
+            }
+
+            int save = canvas.save();
+            canvas.clipRect(layout.notifListArea);
+            float iconSize = panelDp(26);
+            for (int i = 0; i < layout.notifications.size(); i++) {
+                RectF card = layout.notifCardRects.get(i);
+                if (card.bottom < layout.notifListArea.top || card.top > layout.notifListArea.bottom) continue;
+                BoxScreenNotificationService.NotificationItem item = layout.notifications.get(i);
+                boolean pressed = panelPointerDown && panelPressedControl == PANEL_NOTIF_BASE + i;
+                int topC = pressed ? t.btnPressedTop
+                        : (t.glass ? LiquidGlassEngine.LiquidGlassParams.lerpColor(0xa8ffffff, 0x26ffffff, t.darkFactor)
+                                : (t.isDark ? t.cardBg : 0xfffafafb));
+                int botC = pressed ? t.btnPressedBottom
+                        : (t.glass ? LiquidGlassEngine.LiquidGlassParams.lerpColor(0x80f0f5fc, 0x16ffffff, t.darkFactor)
+                                : (t.isDark ? 0xff2f3237 : 0xfff4f5f7));
+                drawPanelCard(canvas, t, card, panelDp(10), topC, botC, t.cardBorder, t.cardShadow);
+
+                Drawable icon = cachedNotifIcon(item.packageName);
+                float iLeft = card.left + panelDp(10);
+                float iTop = card.top + (card.height() - iconSize) / 2f;
+                if (icon != null) {
+                    try {
+                        drawIconOriginal(canvas, icon, iLeft, iTop, iLeft + iconSize, iTop + iconSize);
+                    } catch (RuntimeException ignored) {}
+                }
+
+                float textLeft = iLeft + iconSize + panelDp(10);
+                float rightPad = item.clearable ? panelDp(32) : panelDp(10);
+                float maxTextW = Math.max(panelDp(40), card.right - rightPad - textLeft);
+
+                panelTextPaint.setColor(t.textMuted);
+                panelTextPaint.setTextSize(panelDp(10.5f));
+                panelTextPaint.setTextAlign(Paint.Align.LEFT);
+                String meta = item.appName + " · " + formatNotifTime(item.postTime);
+                canvas.drawText(TextUtils.ellipsize(meta, panelTextPaint, maxTextW, TextUtils.TruncateAt.END).toString(),
+                        textLeft, card.top + panelDp(17), panelTextPaint);
+
+                panelTextPaint.setColor(t.textPrimary);
+                panelTextPaint.setTextSize(panelDp(12.5f));
+                canvas.drawText(TextUtils.ellipsize(item.title, panelTextPaint, maxTextW, TextUtils.TruncateAt.END).toString(),
+                        textLeft, card.top + panelDp(34), panelTextPaint);
+
+                if (!item.text.isEmpty()) {
+                    panelTextPaint.setColor(t.textSecondary);
+                    panelTextPaint.setTextSize(panelDp(11f));
+                    canvas.drawText(TextUtils.ellipsize(item.text, panelTextPaint, maxTextW, TextUtils.TruncateAt.END).toString(),
+                            textLeft, card.top + panelDp(51), panelTextPaint);
+                }
+
+                if (item.clearable) {
+                    RectF closeRect = layout.notifCloseRects.get(i);
+                    boolean pressClose = panelPointerDown && panelPressedControl == PANEL_NOTIF_CLEAR_BASE + i;
+                    panelTextPaint.setColor(pressClose ? t.softRedText : t.textMuted);
+                    panelTextPaint.setTextSize(panelDp(14f));
+                    panelTextPaint.setTextAlign(Paint.Align.CENTER);
+                    canvas.drawText("×", closeRect.centerX(), closeRect.centerY() + panelDp(4.5f), panelTextPaint);
+                }
+            }
+            canvas.restoreToCount(save);
+        }
+
+        private void drawQuickTilesGrid(Canvas canvas, SmartisanPalette t, QuickPanelLayout layout) {
+            float radius = panelDp(t.glass ? 11 : 9);
+            float iconSize = panelDp(18);
+            for (int i = 0; i < layout.tiles.size(); i++) {
+                QuickTileManager.TileSpec spec = layout.tiles.get(i);
+                RectF rect = layout.tileRects.get(i);
+                boolean enabled = quickTileManager != null && quickTileManager.isEnabled(spec.id);
+                boolean active = quickPanelEditMode ? enabled : isQuickTileActive(spec.id);
+                boolean pressed = panelPointerDown && panelPressedControl == PANEL_TILE_BASE + i;
+
+                int topC;
+                int botC;
+                int borderC;
+                int fgColor;
+                if (active) {
+                    topC = pressed ? t.btnPressedTop : t.accentBlueSoftBg;
+                    botC = pressed ? t.btnPressedBottom : t.accentBlueSoftBg;
+                    borderC = t.accentBlueSoftBorder;
+                    fgColor = t.accentBlueText;
+                } else {
+                    topC = pressed ? t.btnPressedTop : t.btnTop;
+                    botC = pressed ? t.btnPressedBottom : t.btnBottom;
+                    borderC = pressed ? t.btnPressedBorder : t.btnBorder;
+                    fgColor = quickPanelEditMode ? t.textSecondary : t.textPrimary;
+                }
+                drawPanelCard(canvas, t, rect, radius, topC, botC, borderC, t.btnShadow);
+
+                int iconRes = spec.iconRes;
+                if (QuickTileManager.ID_INPUT_MODE.equals(spec.id)) {
+                    boolean touchMode = inputSettingsPackage() == null || isTouchMode(inputSettingsPackage());
+                    iconRes = touchMode ? R.drawable.ic_touch_app : R.drawable.ic_input_mouse;
+                }
+                float iconCenterY = quickPanelEditMode ? rect.top + panelDp(18) : rect.top + panelDp(20);
+                drawPanelVectorIcon(canvas, iconRes, rect.centerX(), iconCenterY, iconSize, fgColor);
+
+                panelTextPaint.setColor(fgColor);
+                panelTextPaint.setTextSize(panelDp(10.5f));
+                panelTextPaint.setTextAlign(Paint.Align.CENTER);
+                String labelText = quickPanelEditMode ? (enabled ? "✓ " : "+ ") + spec.label : spec.label;
+                canvas.drawText(TextUtils.ellipsize(labelText, panelTextPaint,
+                                Math.max(panelDp(24), rect.width() - panelDp(8)), TextUtils.TruncateAt.END).toString(),
+                        rect.centerX(), iconCenterY + panelDp(19), panelTextPaint);
+
+                if (quickPanelEditMode && enabled) {
+                    RectF leftR = layout.tileMoveLeftRects.get(i);
+                    RectF rightR = layout.tileMoveRightRects.get(i);
+                    panelTextPaint.setColor(t.accentBlueText);
+                    panelTextPaint.setTextSize(panelDp(12f));
+                    canvas.drawText("‹", leftR.centerX(), leftR.centerY() + panelDp(4f), panelTextPaint);
+                    canvas.drawText("›", rightR.centerX(), rightR.centerY() + panelDp(4f), panelTextPaint);
+                }
+            }
+        }
+
+        private void drawQuickAppsGrid(Canvas canvas, SmartisanPalette t, QuickPanelLayout layout) {
+            int save = canvas.save();
+            canvas.clipRect(layout.appsArea);
+            float iconSize = panelDp(28);
+            for (int i = 0; i < layout.apps.size(); i++) {
+                RectF rect = layout.appRects.get(i);
+                if (rect.bottom < layout.appsArea.top || rect.top > layout.appsArea.bottom) continue;
+                boolean pressedTile = panelPointerDown && panelPressedControl == PANEL_APP_BASE + i;
+                int tileTopColor = pressedTile ? t.btnPressedTop
+                        : (t.glass ? LiquidGlassEngine.LiquidGlassParams.lerpColor(0xa8ffffff, 0x2affffff, t.darkFactor)
+                                : (t.isDark ? t.cardBg : 0xfffafafb));
+                int tileBotColor = pressedTile ? t.btnPressedBottom
+                        : (t.glass ? LiquidGlassEngine.LiquidGlassParams.lerpColor(0x80f0f5fc, 0x18ffffff, t.darkFactor)
+                                : (t.isDark ? 0xff2f3237 : 0xfff4f5f7));
+                drawPanelCard(canvas, t, rect, panelDp(t.glass ? 11 : 8),
+                        tileTopColor, tileBotColor, t.cardBorder, t.cardShadow);
+
+                ResolveInfo app = layout.apps.get(i);
+                float iLeft = rect.left + panelDp(10);
+                float iTop = rect.top + (rect.height() - iconSize) / 2f;
+                try {
+                    drawIconOriginal(canvas, launcherIcon(app),
+                            iLeft, iTop, iLeft + iconSize, iTop + iconSize);
+                } catch (RuntimeException ignored) {}
+
+                panelTextPaint.setColor(t.textPrimary);
+                panelTextPaint.setTextSize(panelDp(12.5f));
+                panelTextPaint.setTextAlign(Paint.Align.LEFT);
+                String label = panelDisplayLabel(app, rect.width() - panelDp(44));
+                canvas.drawText(label, rect.left + panelDp(46),
+                        rect.centerY() + panelDp(4.5f), panelTextPaint);
+
+                if (favoritePackages.contains(app.activityInfo.packageName)) {
+                    panelPaint.setShader(null);
+                    panelPaint.setColor(t.accentRedTop);
+                    canvas.drawCircle(rect.right - panelDp(9), rect.top + panelDp(9),
+                            panelDp(3), panelPaint);
+                }
+            }
+            canvas.restoreToCount(save);
         }
 
         private void drawPanelVectorIcon(Canvas canvas, int resourceId, float cx, float cy,
@@ -7540,6 +7965,29 @@ public final class MainActivity extends Activity {
         modeRow.addView(modeTray, new LinearLayout.LayoutParams(-2, dp(32)));
         appearanceCard.addView(modeRow, fullWidth());
 
+        View wallpaperDivider = new View(this);
+        LinearLayout.LayoutParams wallDivParams = new LinearLayout.LayoutParams(-1, Math.max(1, dp(1)));
+        wallDivParams.setMargins(0, dp(11), 0, dp(11));
+        appearanceCard.addView(wallpaperDivider, wallDivParams);
+
+        LinearLayout wallpaperRow = new LinearLayout(this);
+        wallpaperRow.setOrientation(LinearLayout.HORIZONTAL);
+        wallpaperRow.setGravity(Gravity.CENTER_VERTICAL);
+        wallpaperRow.setClickable(true);
+        wallpaperRow.setFocusable(true);
+        LinearLayout wallpaperTextCol = new LinearLayout(this);
+        wallpaperTextCol.setOrientation(LinearLayout.VERTICAL);
+        TextView wallpaperTitle = text("外接屏壁纸", 13.5f, true, theme.textPrimary);
+        TextView wallpaperSub = text(externalWallpaperStatusLabel(), 11f, false, theme.textMuted);
+        externalWallpaperStatusView = wallpaperSub;
+        wallpaperTextCol.addView(wallpaperTitle, fullWidth());
+        wallpaperTextCol.addView(wallpaperSub, margins(0, 2, 0, 0));
+        wallpaperRow.addView(wallpaperTextCol, new LinearLayout.LayoutParams(0, -2, 1f));
+        ImageView wallpaperChevron = settingsRowChevron();
+        wallpaperRow.addView(wallpaperChevron, new LinearLayout.LayoutParams(dp(16), dp(16)));
+        appearanceCard.addView(wallpaperRow, fullWidth());
+        wallpaperRow.setOnClickListener(v -> showExternalWallpaperDialog());
+
         TextView appsHeader = settingsHeader(body, "应用列表");
         LiquidGlassEngine.LiquidGlassCardLayout appsCardView = settingsGlassCard(body, 14);
         LinearLayout appsRow = new LinearLayout(this);
@@ -7596,6 +8044,49 @@ public final class MainActivity extends Activity {
         iconPackRow.addView(iconPackChevron, new LinearLayout.LayoutParams(dp(16), dp(16)));
         appsCardView.addView(iconPackRow, fullWidth());
         iconPackRow.setOnClickListener(v -> showIconPackPicker(iconPackSub));
+
+        TextView panelHeader = settingsHeader(body, "外接屏快捷面板");
+        LiquidGlassEngine.LiquidGlassCardLayout panelCardView = settingsGlassCard(body, 14);
+        LinearLayout tilesRow = new LinearLayout(this);
+        tilesRow.setOrientation(LinearLayout.HORIZONTAL);
+        tilesRow.setGravity(Gravity.CENTER_VERTICAL);
+        tilesRow.setClickable(true);
+        tilesRow.setFocusable(true);
+        LinearLayout tilesTextCol = new LinearLayout(this);
+        tilesTextCol.setOrientation(LinearLayout.VERTICAL);
+        TextView tilesTitle = text("快捷开关定制", 13.5f, true, theme.textPrimary);
+        TextView tilesSub = text(quickTileSummaryLabel(), 11f, false, theme.textMuted);
+        quickTileSummaryView = tilesSub;
+        tilesTextCol.addView(tilesTitle, fullWidth());
+        tilesTextCol.addView(tilesSub, margins(0, 2, 0, 0));
+        tilesRow.addView(tilesTextCol, new LinearLayout.LayoutParams(0, -2, 1f));
+        ImageView tilesChevron = settingsRowChevron();
+        tilesRow.addView(tilesChevron, new LinearLayout.LayoutParams(dp(16), dp(16)));
+        panelCardView.addView(tilesRow, fullWidth());
+        tilesRow.setOnClickListener(v -> showQuickTileEditorDialog());
+
+        View panelDivider = new View(this);
+        LinearLayout.LayoutParams panelDivParams = new LinearLayout.LayoutParams(-1, Math.max(1, dp(1)));
+        panelDivParams.setMargins(0, dp(10), 0, dp(10));
+        panelCardView.addView(panelDivider, panelDivParams);
+
+        LinearLayout notifPermRow = new LinearLayout(this);
+        notifPermRow.setOrientation(LinearLayout.HORIZONTAL);
+        notifPermRow.setGravity(Gravity.CENTER_VERTICAL);
+        notifPermRow.setClickable(true);
+        notifPermRow.setFocusable(true);
+        LinearLayout notifPermTextCol = new LinearLayout(this);
+        notifPermTextCol.setOrientation(LinearLayout.VERTICAL);
+        TextView notifPermTitle = text("通知读取权限", 13.5f, true, theme.textPrimary);
+        TextView notifPermSub = text(notificationAccessSummaryLabel(), 11f, false, theme.textMuted);
+        notificationAccessSummaryView = notifPermSub;
+        notifPermTextCol.addView(notifPermTitle, fullWidth());
+        notifPermTextCol.addView(notifPermSub, margins(0, 2, 0, 0));
+        notifPermRow.addView(notifPermTextCol, new LinearLayout.LayoutParams(0, -2, 1f));
+        ImageView notifPermChevron = settingsRowChevron();
+        notifPermRow.addView(notifPermChevron, new LinearLayout.LayoutParams(dp(16), dp(16)));
+        panelCardView.addView(notifPermRow, fullWidth());
+        notifPermRow.setOnClickListener(v -> grantOrOpenNotificationAccess());
 
         TextView helpHeader = settingsHeader(body, "帮助");
         LiquidGlassEngine.LiquidGlassCardLayout helpCardView = settingsGlassCard(body, 14);
@@ -7695,11 +8186,11 @@ public final class MainActivity extends Activity {
             title.setTextColor(palette.textPrimary);
             styleTitleBarIconButton(back, R.drawable.ic_smartisan_back, palette);
 
-            for (TextView header : new TextView[]{appearanceHeader, appsHeader, helpHeader, aboutHeader}) {
+            for (TextView header : new TextView[]{appearanceHeader, appsHeader, panelHeader, helpHeader, aboutHeader}) {
                 header.setTextColor(palette.textSection);
             }
             for (LiquidGlassEngine.LiquidGlassCardLayout card : new LiquidGlassEngine.LiquidGlassCardLayout[]{
-                    appearanceCard, appsCardView, helpCardView, aboutCardView}) {
+                    appearanceCard, appsCardView, panelCardView, helpCardView, aboutCardView}) {
                 if (palette.glass) {
                     card.configureGlass(true, palette.isDark, 15f);
                 } else {
@@ -7710,8 +8201,23 @@ public final class MainActivity extends Activity {
             styleLabel.setTextColor(palette.textPrimary);
             modeLabel.setTextColor(palette.textPrimary);
             appearanceDivider.setBackgroundColor(palette.divider);
+            wallpaperDivider.setBackgroundColor(palette.divider);
+            wallpaperTitle.setTextColor(palette.textPrimary);
+            wallpaperSub.setTextColor(palette.textMuted);
+            wallpaperRow.setBackground(settingsOptionRowBackground(palette));
+            styleSettingsChevron(wallpaperChevron, palette);
             styleSegmentTray(styleTray, styleTabs, glassStyle ? 1 : 0, palette);
             styleSegmentTray(modeTray, modeTabs, themeMode, palette);
+
+            tilesTitle.setTextColor(palette.textPrimary);
+            tilesSub.setTextColor(palette.textMuted);
+            tilesRow.setBackground(settingsOptionRowBackground(palette));
+            styleSettingsChevron(tilesChevron, palette);
+            panelDivider.setBackgroundColor(palette.divider);
+            notifPermTitle.setTextColor(palette.textPrimary);
+            notifPermSub.setTextColor(palette.textMuted);
+            notifPermRow.setBackground(settingsOptionRowBackground(palette));
+            styleSettingsChevron(notifPermChevron, palette);
 
             sysAppsTitle.setTextColor(palette.textPrimary);
             sysAppsSub.setTextColor(palette.textMuted);
@@ -7758,6 +8264,9 @@ public final class MainActivity extends Activity {
         dialog.setOnDismissListener(ignored -> {
             settingsDialog = null;
             applySettingsTheme = null;
+            externalWallpaperStatusView = null;
+            quickTileSummaryView = null;
+            notificationAccessSummaryView = null;
         });
         dialog.show();
         if (dialog.getWindow() != null) dialog.getWindow().setLayout(-1, -1);
@@ -7811,6 +8320,238 @@ public final class MainActivity extends Activity {
                 })
                 .setNegativeButton("取消", null)
                 .show();
+    }
+
+    private String externalWallpaperStatusLabel() {
+        if (!ExternalWallpaperStore.hasWallpaper(this)) {
+            return "未设置（默认跟随手机壁纸）";
+        }
+        return nativeStatusBar
+                ? "已设置（已保存到 Pictures/BoxScreen，已由 Hook 生效）"
+                : "已写入 Pictures/BoxScreen（安装状态栏 Hook 后生效）";
+    }
+
+    private String quickTileSummaryLabel() {
+        if (quickTileManager == null) return "默认开关布局";
+        return "已启用 " + quickTileManager.enabledTiles().size()
+                + " 个开关 · 每行 " + quickTileManager.getColumns() + " 列";
+    }
+
+    private String notificationAccessSummaryLabel() {
+        return BoxScreenNotificationService.isPermissionGranted(this)
+                ? "已授权（外接屏下拉面板可查看与清除通知）"
+                : "未授权（点此通过 Shizuku 或系统设置开启）";
+    }
+
+    private void refreshSettingsSummaries() {
+        if (externalWallpaperStatusView != null) {
+            externalWallpaperStatusView.setText(externalWallpaperStatusLabel());
+        }
+        if (quickTileSummaryView != null) {
+            quickTileSummaryView.setText(quickTileSummaryLabel());
+        }
+        if (notificationAccessSummaryView != null) {
+            notificationAccessSummaryView.setText(notificationAccessSummaryLabel());
+        }
+    }
+
+    private void showExternalWallpaperDialog() {
+        int alertTheme = theme != null && theme.isDark
+                ? android.app.AlertDialog.THEME_DEVICE_DEFAULT_DARK
+                : android.app.AlertDialog.THEME_DEVICE_DEFAULT_LIGHT;
+        boolean exists = ExternalWallpaperStore.hasWallpaper(this);
+        android.app.AlertDialog.Builder builder = new android.app.AlertDialog.Builder(this, alertTheme)
+                .setTitle("外接屏壁纸")
+                .setMessage("图片将保存到公共目录 Pictures/BoxScreen/external_wallpaper.jpg。"
+                        + (nativeStatusBar
+                        ? "当前已启用外接屏状态栏 Hook，保存后会自动应用到外接屏且不影响主屏。"
+                        : "未安装状态栏 Hook 时仅保存文件，不会影响任何功能；安装 Hook 后自动生效。"))
+                .setPositiveButton("选择图片", (d, w) -> {
+                    Intent picker = new Intent(Intent.ACTION_OPEN_DOCUMENT);
+                    picker.addCategory(Intent.CATEGORY_OPENABLE);
+                    picker.setType("image/*");
+                    startActivityForResult(picker, PICK_WALLPAPER_REQUEST);
+                })
+                .setNegativeButton("取消", null);
+        if (exists) {
+            builder.setNeutralButton("恢复默认", (d, w) -> {
+                ExternalWallpaperStore.clear(this);
+                refreshSettingsSummaries();
+                Toast.makeText(this, "已清除外接屏自定义壁纸", Toast.LENGTH_SHORT).show();
+            });
+        }
+        builder.show();
+    }
+
+    @Override
+    protected void onActivityResult(int requestCode, int resultCode, Intent data) {
+        super.onActivityResult(requestCode, resultCode, data);
+        if (requestCode != PICK_WALLPAPER_REQUEST || resultCode != RESULT_OK || data == null) return;
+        Uri uri = data.getData();
+        if (uri == null) return;
+        new Thread(() -> {
+            try {
+                ExternalWallpaperStore.saveFromUri(this, uri);
+                runOnUiThread(() -> {
+                    refreshSettingsSummaries();
+                    Toast.makeText(this, "已保存外接屏壁纸到 Pictures/BoxScreen", Toast.LENGTH_SHORT).show();
+                });
+            } catch (Exception e) {
+                Log.w(TAG, "save external wallpaper failed", e);
+                runOnUiThread(() -> Toast.makeText(this,
+                        "保存壁纸失败：" + e.getMessage(), Toast.LENGTH_SHORT).show());
+            }
+        }, "boxscreen-save-wallpaper").start();
+    }
+
+    private void showQuickTileEditorDialog() {
+        if (quickTileManager == null) return;
+        int alertTheme = theme != null && theme.isDark
+                ? android.app.AlertDialog.THEME_DEVICE_DEFAULT_DARK
+                : android.app.AlertDialog.THEME_DEVICE_DEFAULT_LIGHT;
+        ScrollView scroll = new ScrollView(this);
+        LinearLayout root = new LinearLayout(this);
+        root.setOrientation(LinearLayout.VERTICAL);
+        root.setPadding(dp(16), dp(12), dp(16), dp(12));
+        scroll.addView(root, new FrameLayout.LayoutParams(-1, -2));
+
+        LinearLayout colRow = new LinearLayout(this);
+        colRow.setOrientation(LinearLayout.HORIZONTAL);
+        colRow.setGravity(Gravity.CENTER_VERTICAL);
+        TextView colLabel = text("每行开关数量", 13.5f, true, theme.textPrimary);
+        colRow.addView(colLabel, new LinearLayout.LayoutParams(0, -2, 1f));
+        LinearLayout colTray = buildSegmentTray();
+        TextView[] colTabs = addSegmentOptions(colTray, new String[]{"3 列", "4 列", "5 列"}, index -> {
+            quickTileManager.setColumns(3 + index);
+            refreshSettingsSummaries();
+        });
+        styleSegmentTray(colTray, colTabs, Math.max(0, Math.min(2, quickTileManager.getColumns() - 3)), theme);
+        colRow.addView(colTray, new LinearLayout.LayoutParams(-2, dp(32)));
+        root.addView(colRow, margins(0, 0, 0, 12));
+
+        LinearLayout listContainer = new LinearLayout(this);
+        listContainer.setOrientation(LinearLayout.VERTICAL);
+        root.addView(listContainer, fullWidth());
+
+        Runnable[] rebuildList = new Runnable[1];
+        rebuildList[0] = () -> {
+            listContainer.removeAllViews();
+            List<QuickTileManager.TileSpec> all = quickTileManager.allTilesOrdered();
+            List<QuickTileManager.TileSpec> enabled = quickTileManager.enabledTiles();
+            for (QuickTileManager.TileSpec spec : all) {
+                boolean isOn = quickTileManager.isEnabled(spec.id);
+                LinearLayout row = new LinearLayout(this);
+                row.setOrientation(LinearLayout.HORIZONTAL);
+                row.setGravity(Gravity.CENTER_VERTICAL);
+                row.setPadding(dp(4), dp(6), dp(4), dp(6));
+
+                Switch toggle = new Switch(this);
+                toggle.setShowText(false);
+                toggle.setChecked(isOn);
+                toggle.setOnCheckedChangeListener((v, checked) -> {
+                    quickTileManager.setEnabled(spec.id, checked);
+                    refreshSettingsSummaries();
+                    rebuildList[0].run();
+                });
+                row.addView(toggle, new LinearLayout.LayoutParams(-2, -2));
+
+                TextView label = text(spec.label + (spec.systemToggle ? " · 系统" : " · 外屏"),
+                        13f, isOn, isOn ? theme.textPrimary : theme.textMuted);
+                LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(0, -2, 1f);
+                lp.setMargins(dp(10), 0, dp(8), 0);
+                row.addView(label, lp);
+
+                if (isOn) {
+                    int idx = enabled.indexOf(spec);
+                    Button upBtn = new Button(this);
+                    upBtn.setText("↑");
+                    upBtn.setEnabled(idx > 0);
+                    upBtn.setOnClickListener(v -> {
+                        quickTileManager.moveEnabledTile(spec.id, -1);
+                        rebuildList[0].run();
+                    });
+                    row.addView(upBtn, new LinearLayout.LayoutParams(dp(40), dp(34)));
+
+                    Button downBtn = new Button(this);
+                    downBtn.setText("↓");
+                    downBtn.setEnabled(idx >= 0 && idx < enabled.size() - 1);
+                    downBtn.setOnClickListener(v -> {
+                        quickTileManager.moveEnabledTile(spec.id, 1);
+                        rebuildList[0].run();
+                    });
+                    row.addView(downBtn, new LinearLayout.LayoutParams(dp(40), dp(34)));
+                }
+                listContainer.addView(row, fullWidth());
+            }
+        };
+        rebuildList[0].run();
+
+        new android.app.AlertDialog.Builder(this, alertTheme)
+                .setTitle("定制快捷开关")
+                .setView(scroll)
+                .setPositiveButton("完成", null)
+                .setNeutralButton("恢复默认", (d, w) -> {
+                    quickTileManager.resetDefaults();
+                    refreshSettingsSummaries();
+                })
+                .show();
+    }
+
+    private void ensureNotificationListenerPermissionAsync() {
+        IDisplayService service = displayService;
+        if (service == null || BoxScreenNotificationService.isPermissionGranted(this)) return;
+        String component = BoxScreenNotificationService.componentString(this);
+        new Thread(() -> {
+            try {
+                if (service.allowNotificationListener(component)) {
+                    runOnUiThread(() -> {
+                        refreshSettingsSummaries();
+                        BoxScreenNotificationService.refreshFromConnectedService();
+                        if (mousePointerView != null) mousePointerView.invalidate();
+                    });
+                }
+            } catch (RemoteException | RuntimeException e) {
+                Log.w(TAG, "auto allowNotificationListener failed", e);
+            }
+        }, "boxscreen-notif-perm").start();
+    }
+
+    private void grantOrOpenNotificationAccess() {
+        if (BoxScreenNotificationService.isPermissionGranted(this)) {
+            Toast.makeText(this, "已获得通知读取权限", Toast.LENGTH_SHORT).show();
+            return;
+        }
+        IDisplayService service = displayService;
+        if (service != null) {
+            String component = BoxScreenNotificationService.componentString(this);
+            new Thread(() -> {
+                boolean ok = false;
+                try {
+                    ok = service.allowNotificationListener(component);
+                } catch (RemoteException | RuntimeException e) {
+                    Log.w(TAG, "allowNotificationListener failed", e);
+                }
+                boolean granted = ok && BoxScreenNotificationService.isPermissionGranted(this);
+                runOnUiThread(() -> {
+                    refreshSettingsSummaries();
+                    if (granted) {
+                        Toast.makeText(this, "已通过 Shizuku 授权读取通知", Toast.LENGTH_SHORT).show();
+                    } else {
+                        openNotificationListenerSystemSettings();
+                    }
+                });
+            }, "boxscreen-grant-notif").start();
+        } else {
+            openNotificationListenerSystemSettings();
+        }
+    }
+
+    private void openNotificationListenerSystemSettings() {
+        try {
+            startActivity(new Intent(android.provider.Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS));
+        } catch (RuntimeException e) {
+            Toast.makeText(this, "请前往系统设置授予 BoxScreen 通知访问权限", Toast.LENGTH_SHORT).show();
+        }
     }
 
     private TextView settingsHeader(LinearLayout body, String label) {

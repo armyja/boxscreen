@@ -43,4 +43,6 @@ interface IDisplayService {
     String[] closeSplitPair();
     String[] ungroupSplitPair(boolean preferFirstSide);
     boolean setStreamVolume(int streamType, int index, int flags);
+    boolean allowNotificationListener(String componentName);
+    boolean setSystemToggle(String toggleId, boolean enabled);
 }
