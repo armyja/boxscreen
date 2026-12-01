@@ -118,7 +118,7 @@ final class QuickTileManager {
         registerBuiltin(ID_SPLIT, "外屏分屏", R.drawable.ic_qs_split, false, null, null);
         registerBuiltin(ID_DENSITY_COMPAT, "DPI 同步", R.drawable.ic_qs_density_sync, false, null, null);
         BUILTIN_REGISTRY.put(ID_BOXSCREEN, new TileSpec(ID_BOXSCREEN, "BoxScreen",
-                R.mipmap.ic_boxscreen, false, false, null, null,
+                R.drawable.ic_qs_boxscreen, false, false, null, null,
                 "com.armyja.boxscreen", MainActivity.class.getName()));
     }
 
