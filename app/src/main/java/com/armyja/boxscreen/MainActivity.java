@@ -3091,6 +3091,7 @@ public final class MainActivity extends Activity {
         private boolean panelTileDragging;
         private static final long TILE_SWAP_ANIMATION_MS = 220L;
         private String returningTileId;
+        private String landedTileId;
         private long tileSwapStart;
         private float tileSwapOffsetX;
         private float tileSwapOffsetY;
@@ -5736,6 +5737,7 @@ public final class MainActivity extends Activity {
                     RectF from = layout.tileRects.get(targetIndex);
                     RectF to = layout.tileRects.get(i);
                     returningTileId = targetId;
+                    landedTileId = panelTileDragId;
                     tileSwapStart = android.os.SystemClock.uptimeMillis();
                     tileSwapOffsetX = from.left - to.left;
                     tileSwapOffsetY = from.top - to.top;
@@ -5751,6 +5753,7 @@ public final class MainActivity extends Activity {
                     / (float) TILE_SWAP_ANIMATION_MS;
             if (!quickPanelEditMode || progress >= 1f) returningTileId = null;
             int returningIndex = -1;
+            RectF landedRect = null;
             for (int i = 0; i < layout.tiles.size(); i++) {
                 RectF rect = layout.tileRects.get(i);
                 QuickTileManager.TileSpec spec = layout.tiles.get(i);
@@ -5758,6 +5761,7 @@ public final class MainActivity extends Activity {
                     returningIndex = i;
                     continue;
                 }
+                if (returningTileId != null && spec.id.equals(landedTileId)) landedRect = rect;
                 if (!RectF.intersects(rect, layout.tilesArea)) continue;
                 if (quickPanelEditMode && panelTileDragging && spec.id.equals(panelTileDragId)) continue;
                 boolean pressed = panelPointerDown && panelPressedControl == PANEL_TILE_BASE + i;
@@ -5768,6 +5772,8 @@ public final class MainActivity extends Activity {
                 float offset = remaining * remaining * remaining;
                 RectF rect = new RectF(layout.tileRects.get(returningIndex));
                 rect.offset(tileSwapOffsetX * offset, tileSwapOffsetY * offset);
+                // Keep the glass tile under the pointer readable as the displaced tile leaves.
+                if (landedRect != null) canvas.clipOutRect(landedRect);
                 drawQuickTile(canvas, t, layout.tiles.get(returningIndex), rect, false);
                 postInvalidateOnAnimation();
             }
