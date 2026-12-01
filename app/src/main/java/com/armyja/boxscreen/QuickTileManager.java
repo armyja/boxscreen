@@ -402,12 +402,11 @@ final class QuickTileManager {
         }
     }
 
-    void moveEnabledTileTo(String id, String targetId) {
+    void swapEnabledTiles(String id, String targetId) {
         int from = enabledIds.indexOf(id);
         int to = enabledIds.indexOf(targetId);
         if (from < 0 || to < 0 || from == to) return;
-        enabledIds.remove(from);
-        enabledIds.add(to, id);
+        Collections.swap(enabledIds, from, to);
         savePrefs();
         if (onStateChanged != null) onStateChanged.run();
     }

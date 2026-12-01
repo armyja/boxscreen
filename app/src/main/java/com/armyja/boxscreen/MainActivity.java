@@ -3833,7 +3833,7 @@ public final class MainActivity extends Activity {
                     if (layout.tilesArea.contains(x, y)) {
                         for (int i = 0; i < layout.tiles.size(); i++) {
                             if (layout.tileRects.get(i).contains(x, y)) {
-                                quickTileManager.moveEnabledTileTo(panelTileDragId, layout.tiles.get(i).id);
+                                quickTileManager.swapEnabledTiles(panelTileDragId, layout.tiles.get(i).id);
                                 break;
                             }
                         }
