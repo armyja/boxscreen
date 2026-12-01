@@ -101,6 +101,16 @@ public final class BoxScreenNotificationService extends NotificationListenerServ
         if (service != null) service.rebuildSnapshot();
     }
 
+    static void requestRebindIfNeeded(Context context) {
+        if (context == null || instance != null || !isPermissionGranted(context)) return;
+        try {
+            requestRebind(new ComponentName(
+                    context.getApplicationContext(), BoxScreenNotificationService.class));
+        } catch (RuntimeException e) {
+            Log.w(TAG, "requestRebind failed", e);
+        }
+    }
+
     static boolean dismiss(String key) {
         BoxScreenNotificationService service = instance;
         if (service == null || TextUtils.isEmpty(key)) return false;

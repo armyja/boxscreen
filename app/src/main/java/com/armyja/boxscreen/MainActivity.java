@@ -744,6 +744,7 @@ public final class MainActivity extends Activity {
             if (mousePointerView != null) mousePointerView.invalidate();
         });
         BoxScreenNotificationService.addListener(notificationListener);
+        BoxScreenNotificationService.requestRebindIfNeeded(this);
         favoritePackages = new HashSet<>(preferences.getStringSet("favorite_apps", Collections.emptySet()));
         mouseModePackages = new HashSet<>(preferences.getStringSet("mouse_mode_apps", Collections.emptySet()));
         densityCompatPackages = new HashSet<>(preferences.getStringSet("density_compat_apps", Collections.emptySet()));
@@ -794,6 +795,7 @@ public final class MainActivity extends Activity {
         externalDisplay = findExternalDisplay();
         if (monitorView != null) updateMonitorLabel();
         updateShizukuBadge();
+        ensureNotificationListenerPermissionAsync();
         refreshSettingsSummaries();
         if (mousePointerView != null) mousePointerView.invalidate();
         if (appGrid != null) refreshLaunchableApps();
@@ -2652,6 +2654,9 @@ public final class MainActivity extends Activity {
         }
 
         private void scheduleGlassBackdropRefresh(boolean immediate) {
+            if (quickPanelVisible && !BoxScreenNotificationService.isConnected()) {
+                ensureNotificationListenerPermissionAsync();
+            }
             if (!isQuickGlassEnabled() || (!statusBarVisible && !quickPanelVisible && !glassBackdropPrewarming)) {
                 clearGlassBackdrop();
                 return;
@@ -8497,9 +8502,19 @@ public final class MainActivity extends Activity {
                 .show();
     }
 
+    private volatile long lastNotifEnsureUptimeMs;
+
     private void ensureNotificationListenerPermissionAsync() {
+        if (BoxScreenNotificationService.isConnected()) {
+            BoxScreenNotificationService.refreshFromConnectedService();
+            return;
+        }
+        long now = android.os.SystemClock.uptimeMillis();
+        if (now - lastNotifEnsureUptimeMs < 2500L) return;
+        lastNotifEnsureUptimeMs = now;
+        BoxScreenNotificationService.requestRebindIfNeeded(this);
         IDisplayService service = displayService;
-        if (service == null || BoxScreenNotificationService.isPermissionGranted(this)) return;
+        if (service == null) return;
         String component = BoxScreenNotificationService.componentString(this);
         new Thread(() -> {
             try {
