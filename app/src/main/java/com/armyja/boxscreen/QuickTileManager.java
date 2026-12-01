@@ -402,13 +402,14 @@ final class QuickTileManager {
         }
     }
 
-    void swapEnabledTiles(String id, String targetId) {
+    boolean swapEnabledTiles(String id, String targetId) {
         int from = enabledIds.indexOf(id);
         int to = enabledIds.indexOf(targetId);
-        if (from < 0 || to < 0 || from == to) return;
+        if (from < 0 || to < 0 || from == to) return false;
         Collections.swap(enabledIds, from, to);
         savePrefs();
         if (onStateChanged != null) onStateChanged.run();
+        return true;
     }
 
     int ringerMode() {
