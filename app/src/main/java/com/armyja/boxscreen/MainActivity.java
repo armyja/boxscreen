@@ -3818,6 +3818,9 @@ public final class MainActivity extends Activity {
                     if (panelTileDragId != null) panelTileDragging = true;
                     handler.removeCallbacks(panelLongPressRunnable);
                 }
+                if (panelTileDragging && quickPanelVisible && quickPanelEditMode) {
+                    previewTileSwap(x, y);
+                }
                 if (panelDragFromBar && y - panelDownY >= panelDp(56)) {
                     handler.removeCallbacks(panelLongPressRunnable);
                     boolean wasPanel = quickPanelVisible;
@@ -3836,14 +3839,10 @@ public final class MainActivity extends Activity {
                 boolean wasQuickUiDrag = isDraggingQuickUiControl();
                 boolean appDropped = performPanelAppDrop(x, y);
                 if (panelTileDragging && quickPanelVisible && quickPanelEditMode) {
-                    QuickPanelLayout layout = new QuickPanelLayout();
-                    if (layout.tilesArea.contains(x, y)) {
-                        for (int i = 0; i < layout.tiles.size(); i++) {
-                            if (layout.tileRects.get(i).contains(x, y)) {
-                                swapQuickTiles(layout, i);
-                                break;
-                            }
-                        }
+                    previewTileSwap(x, y);
+                    if (returningTileId != null
+                            && !quickTileManager.swapEnabledTiles(panelTileDragId, returningTileId)) {
+                        returningTileId = null;
                     }
                 }
                 if (panelPressedControl == PANEL_VOLUME_SLIDER) {
@@ -3875,6 +3874,7 @@ public final class MainActivity extends Activity {
             }
             if (action == MotionEvent.ACTION_CANCEL) {
                 handler.removeCallbacks(panelLongPressRunnable);
+                returningTileId = null;
                 boolean wasQuickUiDrag = isDraggingQuickUiControl();
                 panelPointerDown = false;
                 panelDragFromBar = false;
@@ -5729,21 +5729,34 @@ public final class MainActivity extends Activity {
             canvas.restoreToCount(save);
         }
 
-        private void swapQuickTiles(QuickPanelLayout layout, int targetIndex) {
-            String targetId = layout.tiles.get(targetIndex).id;
-            for (int i = 0; i < layout.tiles.size(); i++) {
-                if (!layout.tiles.get(i).id.equals(panelTileDragId)) continue;
-                if (quickTileManager.swapEnabledTiles(panelTileDragId, targetId)) {
-                    RectF from = layout.tileRects.get(targetIndex);
-                    RectF to = layout.tileRects.get(i);
-                    returningTileId = targetId;
-                    landedTileId = panelTileDragId;
-                    tileSwapStart = android.os.SystemClock.uptimeMillis();
-                    tileSwapOffsetX = from.left - to.left;
-                    tileSwapOffsetY = from.top - to.top;
-                }
+        private void previewTileSwap(float x, float y) {
+            QuickPanelLayout layout = new QuickPanelLayout();
+            if (!layout.tilesArea.contains(x, y)) {
+                returningTileId = null;
                 return;
             }
+            int targetIndex = -1;
+            int sourceIndex = -1;
+            for (int i = 0; i < layout.tiles.size(); i++) {
+                String id = layout.tiles.get(i).id;
+                if (id.equals(panelTileDragId)) sourceIndex = i;
+                else if (layout.tileRects.get(i).contains(x, y) && quickTileManager.isEnabled(id)) {
+                    targetIndex = i;
+                }
+            }
+            if (sourceIndex < 0 || targetIndex < 0) {
+                returningTileId = null;
+                return;
+            }
+            String targetId = layout.tiles.get(targetIndex).id;
+            if (targetId.equals(returningTileId)) return;
+            RectF from = layout.tileRects.get(targetIndex);
+            RectF to = layout.tileRects.get(sourceIndex);
+            returningTileId = targetId;
+            landedTileId = panelTileDragId;
+            tileSwapStart = android.os.SystemClock.uptimeMillis();
+            tileSwapOffsetX = from.left - to.left;
+            tileSwapOffsetY = from.top - to.top;
         }
 
         private void drawQuickTilesGrid(Canvas canvas, SmartisanPalette t, QuickPanelLayout layout) {
@@ -5751,7 +5764,7 @@ public final class MainActivity extends Activity {
             canvas.clipRect(layout.tilesArea);
             float progress = (android.os.SystemClock.uptimeMillis() - tileSwapStart)
                     / (float) TILE_SWAP_ANIMATION_MS;
-            if (!quickPanelEditMode || progress >= 1f) returningTileId = null;
+            if (!quickPanelEditMode || (!panelTileDragging && progress >= 1f)) returningTileId = null;
             int returningIndex = -1;
             RectF landedRect = null;
             for (int i = 0; i < layout.tiles.size(); i++) {
@@ -5768,14 +5781,15 @@ public final class MainActivity extends Activity {
                 drawQuickTile(canvas, t, spec, rect, pressed);
             }
             if (returningIndex >= 0) {
-                float remaining = 1f - progress;
+                float remaining = Math.max(0f, 1f - progress);
                 float offset = remaining * remaining * remaining;
-                RectF rect = new RectF(layout.tileRects.get(returningIndex));
+                RectF rect = new RectF(panelTileDragging && landedRect != null
+                        ? landedRect : layout.tileRects.get(returningIndex));
                 rect.offset(tileSwapOffsetX * offset, tileSwapOffsetY * offset);
                 // Keep the glass tile under the pointer readable as the displaced tile leaves.
-                if (landedRect != null) canvas.clipOutRect(landedRect);
+                if (!panelTileDragging && landedRect != null) canvas.clipOutRect(landedRect);
                 drawQuickTile(canvas, t, layout.tiles.get(returningIndex), rect, false);
-                postInvalidateOnAnimation();
+                if (remaining > 0f) postInvalidateOnAnimation();
             }
             canvas.restoreToCount(save);
         }
