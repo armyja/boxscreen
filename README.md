@@ -2,9 +2,9 @@
 
 BoxScreen 把手机变成一台「安卓盒子」：外接显示器上独立运行安卓应用，以**鼠标为核心输入**进行大屏展示与操作——看视频、玩游戏、轻办公。手机屏幕保留控制界面，外接屏显示所选应用。当前版本支持下方列出的 OnePlus 16 和 OnePlus 8 两种设备与系统配置。
 
-> **当前公开版本：v1.0.26。** 外接屏快捷面板现可查看和清除通知、定制快捷开关、长按跳转到系统设置，并支持拖动互换位置。
+> **当前公开版本：v1.0.27。** 外接屏快捷面板现可查看和清除通知、定制快捷开关、长按跳转到系统设置，并支持拖动互换位置；分屏滑块只拦截自身范围内的鼠标输入。
 
-快捷开关新增 BoxScreen 应用入口，点击即可在外接屏打开 BoxScreen。主屏设置也可管理开关与列数。详见[本次发布说明](docs/releases/RELEASE_NOTES_v1.0.26.md)。
+快捷开关新增 BoxScreen 应用入口，点击即可在外接屏打开 BoxScreen。主屏设置也可管理开关与列数。详见[本次发布说明](docs/releases/RELEASE_NOTES_v1.0.27.md)。
 
 仓库文档按使用手册、发布说明、测试和设计方案组织，见[文档索引](docs/README.md)。
 
@@ -68,7 +68,7 @@ BoxScreen 把手机变成一台「安卓盒子」：外接显示器上独立运�
 
 ## 下载与安装
 
-从 [GitHub Releases](https://github.com/armyja/boxscreen/releases/latest) 下载最新 APK。首次安装时，按 Android 提示允许该来源安装应用。v1.0.26 使用项目正式发布签名，可覆盖升级并保留本地设置；若设备上装的是签名不同的 Debug 版，则需先卸载旧版（会清除 BoxScreen 的本地收藏和 DPI 设置）。
+从 [GitHub Releases](https://github.com/armyja/boxscreen/releases/latest) 下载最新 APK。首次安装时，按 Android 提示允许该来源安装应用。v1.0.27 使用项目正式发布签名，可覆盖升级并保留本地设置；若设备上装的是签名不同的 Debug 版，则需先卸载旧版（会清除 BoxScreen 的本地收藏和 DPI 设置）。
 
 ## 从源码构建
 

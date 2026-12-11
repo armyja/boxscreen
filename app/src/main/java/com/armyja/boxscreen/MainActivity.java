@@ -3061,6 +3061,34 @@ public final class MainActivity extends Activity {
             return (portraitMode ? getWidth() : getHeight()) * 0.18f;
         }
 
+        private RectF splitHandleBounds(float axis) {
+            float along = splitHandleAlong();
+            float halfWidth = portraitMode ? 32f : 6f;
+            float halfHeight = portraitMode ? 6f : 32f;
+            float centerX = portraitMode ? along : axis;
+            float centerY = portraitMode ? axis : along;
+            return new RectF(centerX - halfWidth, centerY - halfHeight,
+                    centerX + halfWidth, centerY + halfHeight);
+        }
+
+        private boolean isInsideSplitHandle(float x, float y, float axis) {
+            RectF bounds = splitHandleBounds(axis);
+            if (!bounds.contains(x, y)) return false;
+            float radius = Math.min(bounds.width(), bounds.height()) / 2f;
+            float closestX = Math.max(bounds.left + radius, Math.min(x, bounds.right - radius));
+            float closestY = Math.max(bounds.top + radius, Math.min(y, bounds.bottom - radius));
+            float dx = x - closestX;
+            float dy = y - closestY;
+            return dx * dx + dy * dy <= radius * radius;
+        }
+
+        private boolean isNearSplitHandle(float x, float y, float axis) {
+            float pointerAxis = portraitMode ? y : x;
+            float pointerAlong = portraitMode ? x : y;
+            return Math.abs(pointerAxis - axis) <= panelDp(16)
+                    && Math.abs(pointerAlong - splitHandleAlong()) <= panelDp(56);
+        }
+
         private Bitmap splitPreviousFrame;
         private int splitFreshFrames;
         private final Runnable splitFrameTimeout = this::finishSplitLayoutChange;
@@ -3209,9 +3237,9 @@ public final class MainActivity extends Activity {
                 }
                 return true;
             }
-            if (splitActive && !splitChoosing
-                    && Math.abs((portraitMode ? virtualPointerY : virtualPointerX)
-                    - splitRatio * (portraitMode ? getHeight() : getWidth())) <= panelDp(20)) {
+            float splitHandleAxis = splitRatio * (portraitMode ? getHeight() : getWidth());
+            if (splitActive && !splitChoosing && (splitDrag
+                    || isInsideSplitHandle(virtualPointerX, virtualPointerY, splitHandleAxis))) {
                 return true;
             }
             if (splitChoosing && overSplitPicker()) {
@@ -6472,19 +6500,14 @@ public final class MainActivity extends Activity {
                 }
                 return true;
             }
-            // Only the handle near the middle of the divider can be grabbed. Presses elsewhere
-            // on the line are still swallowed (so they never turn into a long-press inside the
-            // app underneath) but do nothing.
-            float along = portraitMode ? virtualPointerX : virtualPointerY;
-            boolean nearLine = Math.abs(axis - splitRatio * extent) <= panelDp(20);
+            // The visible handle is the only hit target; the rest of the divider keeps forwarding
+            // input to the app. Once grabbed, splitDrag captures the gesture through release.
             if (action == MotionEvent.ACTION_DOWN) {
                 // Only the press decides whether this gesture is a handle drag. Once the drag
                 // is running the pointer is deliberately far from the old divider, so the
                 // remaining MOVE/UP events must not be re-tested against it.
-                // The visual handle is 12x64px; the grab area has to be at least that big,
-                // with margin, or aiming at its end misses the gesture entirely.
-                boolean nearHandle = Math.abs(axis - splitRatio * extent) <= panelDp(16)
-                        && Math.abs(along - splitHandleAlong()) <= panelDp(56);
+                boolean nearHandle = isInsideSplitHandle(virtualPointerX, virtualPointerY,
+                        splitRatio * extent);
                 splitDrag = nearHandle;
                 splitDownAxis = axis;
                 splitKillLongPressTriggered = false;
@@ -6492,12 +6515,7 @@ public final class MainActivity extends Activity {
                     handler.postDelayed(splitKillLongPress, 500);
                 }
             }
-            if (!splitDrag) {
-                if (!nearLine) return false;
-                // Swallow the stray press on the divider line, but keep the handle put.
-                invalidate();
-                return true;
-            }
+            if (!splitDrag) return false;
             if (action == MotionEvent.ACTION_MOVE) {
                 if (Math.abs(axis - splitDownAxis) > panelDp(6)) {
                     handler.removeCallbacks(splitKillLongPress);
@@ -6978,23 +6996,19 @@ public final class MainActivity extends Activity {
             // high on the divider so floating IMEs and centred dialogs stay clear of it.
             // Only drawn while the pointer is near it (or while dragging): the rest of the
             // time the virtual display has no overlay at all.
-            float along = splitHandleAlong();
             boolean handleHovered = forwarding && pointerVisible
-                    && Math.abs(axis - splitRatio * extent) <= panelDp(16)
-                    && Math.abs(along - splitHandleAlong()) <= panelDp(56);
+                    && isNearSplitHandle(virtualPointerX, virtualPointerY, splitRatio * extent);
             if (!splitDrag && !handleHovered) return;
-            float cx = portraitMode ? along : axis;
-            float cy = portraitMode ? axis : along;
-            float hw = portraitMode ? 32 : 6;
-            float hh = portraitMode ? 6 : 32;
-            float radius = Math.min(hw, hh);
+            RectF handleBounds = splitHandleBounds(axis);
+            float radius = Math.min(handleBounds.width(), handleBounds.height()) / 2f;
             panelPaint.setColor(0xff000000);
             panelPaint.setAlpha(Math.round(255 * SPLIT_HANDLE_RIM_OPACITY));
-            canvas.drawRoundRect(cx - hw, cy - hh, cx + hw, cy + hh, radius, radius, panelPaint);
+            canvas.drawRoundRect(handleBounds, radius, radius, panelPaint);
             panelPaint.setColor(0xffffffff);
             panelPaint.setAlpha(Math.round(255 * SPLIT_HANDLE_CORE_OPACITY));
-            canvas.drawRoundRect(cx - hw + 2, cy - hh + 2, cx + hw - 2, cy + hh - 2,
-                    radius - 1, radius - 1, panelPaint);
+            RectF innerBounds = new RectF(handleBounds.left + 2, handleBounds.top + 2,
+                    handleBounds.right - 2, handleBounds.bottom - 2);
+            canvas.drawRoundRect(innerBounds, radius - 1, radius - 1, panelPaint);
             panelPaint.setAlpha(255);
         }
 
