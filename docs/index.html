@@ -2,63 +2,30 @@
 <html lang="zh-CN">
 <head>
   <meta charset="utf-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1">
-  <meta name="description" content="BoxScreen 让 Android 应用在外接显示器上独立运行，支持鼠标、分屏和快捷面板。">
-  <title>BoxScreen · Android 外接显示器工作台</title>
-  <style>
-    * { box-sizing: border-box; }
-    body { margin: 0; background: #f4f4ee; color: #182822; font: 1rem/1.75 Inter, system-ui, sans-serif; }
-    main, header, footer { width: min(1120px, 90%); margin: auto; }
-    header, footer { display: flex; align-items: center; justify-content: space-between; padding: 1.3rem 0; }
-    header { border-bottom: 1px solid #bbc7bd; }
-    .brand { font-size: 1.45rem; font-weight: 800; letter-spacing: -.05em; }
-    a { color: #175c46; text-underline-offset: .25em; }
-    .hero { display: grid; grid-template-columns: 1fr 1fr; align-items: center; gap: 3rem; padding: clamp(3rem, 8vw, 7rem) 0; }
-    h1 { font-size: clamp(2.6rem, 5vw, 4.7rem); line-height: 1.13; letter-spacing: -.055em; margin: 0; }
-    .hero p { font-size: 1.14rem; max-width: 32em; }
-    .actions { display: flex; align-items: center; gap: 1.4rem; flex-wrap: wrap; }
-    .download { background: #184735; color: white; padding: .65rem 1.2rem; border-radius: .45rem; text-decoration: none; }
-    figure { margin: 0; min-width: 0; }
-    img { width: 100%; display: block; border-radius: .75rem; }
-    figcaption { color: #485e52; font-size: .85rem; margin-top: .7rem; }
-    .features { display: grid; grid-template-columns: repeat(3,1fr); gap: 2rem; border-block: 1px solid #bbc7bd; padding: 2rem 0; }
-    h2 { line-height: 1.35; margin: 0 0 .7rem; }
-    article p { margin: 0; }
-    .start { padding: 3rem 0; max-width: 50rem; }
-    footer { border-top: 1px solid #bbc7bd; font-size: .9rem; }
-    @media (max-width: 760px) {
-      .hero, .features { grid-template-columns: 1fr; gap: 1.6rem; }
-    }
-  </style>
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <meta name="theme-color" content="#182722">
+  <meta name="description" content="在 3D 双屏工作台体验 BoxScreen 的独立显示、应用切换与分屏。">
+  <title>BoxScreen · Android 双屏工作台</title>
+  <link rel="stylesheet" href="./studio.css">
 </head>
 <body>
-  <header><span class="brand">BoxScreen</span><a href="https://github.com/armyja/boxscreen">GitHub 仓库 ↗</a></header>
-  <main>
-    <section class="hero">
-      <div>
-        <h1>在外接屏上<br>使用 Android 应用</h1>
-        <p>在手机上选好应用，它就会在显示器上独立打开。接上鼠标，你可以在大屏上看视频、操作远程桌面，或把两个应用并排使用。</p>
-        <div class="actions">
-          <a class="download" href="https://github.com/armyja/boxscreen/releases/latest">获取最新版 APK</a>
-          <a href="guides/OPERATION_GUIDE_zh-CN.html">阅读使用手册 →</a>
-        </div>
-      </div>
-      <figure>
-        <a href="guides/images/overview-dual-screen.svg"><img src="guides/images/overview-dual-screen.svg" alt="双屏运行示意图，手机保留控制界面，外接显示器呈现应用"></a>
-        <figcaption>手机与外接屏的分工 · 点击查看大图</figcaption>
-      </figure>
-    </section>
-    <section class="features" aria-label="主要功能">
-      <article><h2>按应用选择鼠标模式</h2><p>远程桌面可以直接接收鼠标按键。操作触屏应用时，切到触摸模式即可用左键点按、右键返回。</p></article>
-      <article><h2>并排运行两个应用</h2><p>从快捷面板选择第二个应用。拖动分界滑块可调整两栏宽度，单击滑块可交换位置。</p></article>
-      <article><h2>从大屏调整设置</h2><p>鼠标移到屏幕顶部即可呼出快捷条。展开面板可调节音量、改变界面大小，授权后还可查看和清除通知。</p></article>
-    </section>
-    <section class="start">
-      <h2>第一次连接</h2>
-      <p>准备支持有线视频输出的手机、外接显示器和视频线。项目记录的兼容配置是一加 16（PYB110，Android 17）和一加 8（IN2010，第三方 Android 16 系统）。</p>
-      <ol><li>连接显示器，在手机上启动 Shizuku。</li><li>安装并打开 BoxScreen，按提示授予 Shizuku 权限。</li><li>在“可启动的应用”中点选一个应用，即可在外接屏开始使用。</li></ol>
-    </section>
-  </main>
-  <footer><b>BoxScreen</b><a href="https://github.com/armyja/boxscreen/blob/main/LICENSE">MIT 开源许可</a></footer>
-</body>
-</html>
+<header><div class="bar"><a class="brand" href="./"><i aria-hidden="true"></i>BoxScreen</a><nav><a href="./guides/OPERATION_GUIDE_zh-CN.html">使用手册</a><a href="https://github.com/armyja/boxscreen">GitHub ↗</a></nav></div></header>
+<main>
+  <section class="intro">
+    <div><h1>手机选应用，<br>大屏开工。</h1><p>让 Android 应用独立运行在外接显示器上。用鼠标操作桌面，把视频和笔记并排放在眼前。</p></div>
+    <a class="cta" href="https://github.com/armyja/boxscreen/releases/latest">下载 BoxScreen APK ↓</a>
+  </section>
+  <section class="studio" aria-labelledby="studio-title">
+    <div class="studio-head"><h2 id="studio-title">双屏工作台</h2><span id="hint">设备连接示意</span></div>
+    <div id="stage"><img src="./guides/images/overview-dual-screen.svg" alt="手机通过视频线连接显示器，外接屏独立运行应用"></div>
+    <div id="controls" hidden>
+      <div class="modes" aria-label="演示场景"><button data-mode="video" aria-pressed="true">视频</button><button data-mode="notes" aria-pressed="false">笔记</button><button data-mode="split" aria-pressed="false">分屏</button></div>
+      <label id="slider-group" hidden>视频宽度 <input id="ratio" type="range" min="30" max="70" value="50"><output for="ratio">50%</output></label>
+      <button id="reset">复位视角</button>
+    </div>
+  </section>
+  <section class="guide"><h2>第一次连接</h2><div><h3>准备显示器</h3><p>使用支持视频输出的手机和 USB-C 视频线连接外接屏。项目已适配一加 16（PYB110）和一加 8（IN2010，第三方 Android 16）。</p></div><div><h3>在手机上启动</h3><p>启动 Shizuku，打开 BoxScreen 并授权。在应用列表选中一个应用，它就会出现在显示器上。</p></div><div><h3>用鼠标分屏</h3><p>将鼠标移到外接屏顶部，打开快捷面板并选择分屏。拖动分界滑块调整比例，单击滑块可交换两栏。</p></div></section>
+</main>
+<footer><span>BoxScreen · MIT 开源项目</span><a href="./guides/OPERATION_GUIDE_zh-CN.html">查看完整操作指南 →</a></footer>
+<script type="module" src="./studio.js"></script>
+</body></html>
