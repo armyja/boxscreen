@@ -1,31 +1,286 @@
 <!doctype html>
 <html lang="zh-CN">
-<head>
-  <meta charset="utf-8">
-  <meta name="viewport" content="width=device-width,initial-scale=1">
-  <meta name="theme-color" content="#182722">
-  <meta name="description" content="在 3D 双屏工作台体验 BoxScreen 的独立显示、应用切换与分屏。">
-  <title>BoxScreen · Android 双屏工作台</title>
-  <link rel="stylesheet" href="./studio.css">
-</head>
-<body>
-<header><div class="bar"><a class="brand" href="./"><i aria-hidden="true"></i>BoxScreen</a><nav><a href="./guides/OPERATION_GUIDE_zh-CN.html">使用手册</a><a href="https://github.com/armyja/boxscreen">GitHub ↗</a></nav></div></header>
-<main>
-  <section class="intro">
-    <div><h1>手机选应用，<br>大屏开工。</h1><p>让 Android 应用独立运行在外接显示器上。用鼠标操作桌面，把视频和笔记并排放在眼前。</p></div>
-    <a class="cta" href="https://github.com/armyja/boxscreen/releases/latest">下载 BoxScreen APK ↓</a>
-  </section>
-  <section class="studio" aria-labelledby="studio-title">
-    <div class="studio-head"><h2 id="studio-title">双屏工作台</h2><span id="hint">设备连接示意</span></div>
-    <div id="stage"><img src="./guides/images/overview-dual-screen.svg" alt="手机通过视频线连接显示器，外接屏独立运行应用"></div>
-    <div id="controls" hidden>
-      <div class="modes" aria-label="演示场景"><button data-mode="video" aria-pressed="true">视频</button><button data-mode="notes" aria-pressed="false">笔记</button><button data-mode="split" aria-pressed="false">分屏</button></div>
-      <label id="slider-group" hidden>视频宽度 <input id="ratio" type="range" min="30" max="70" value="50"><output for="ratio">50%</output></label>
-      <button id="reset">复位视角</button>
-    </div>
-  </section>
-  <section class="guide"><h2>第一次连接</h2><div><h3>准备显示器</h3><p>使用支持视频输出的手机和 USB-C 视频线连接外接屏。项目已适配一加 16（PYB110）和一加 8（IN2010，第三方 Android 16）。</p></div><div><h3>在手机上启动</h3><p>启动 Shizuku，打开 BoxScreen 并授权。在应用列表选中一个应用，它就会出现在显示器上。</p></div><div><h3>用鼠标分屏</h3><p>将鼠标移到外接屏顶部，打开快捷面板并选择分屏。拖动分界滑块调整比例，单击滑块可交换两栏。</p></div></section>
-</main>
-<footer><span>BoxScreen · MIT 开源项目</span><a href="./guides/OPERATION_GUIDE_zh-CN.html">查看完整操作指南 →</a></footer>
-<script type="module" src="./studio.js"></script>
-</body></html>
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width,initial-scale=1" />
+    <meta name="theme-color" content="#f7f7f3" />
+    <meta
+      name="description"
+      content="在浏览器里试用 BoxScreen 的双屏操作。在手机里点选应用，用鼠标在外接屏上操作、分屏或切换横竖屏。"
+    />
+    <title>BoxScreen · 双屏交互演示</title>
+    <link rel="icon" href="./demo/boxscreen.svg" type="image/svg+xml" />
+    <link rel="stylesheet" href="./studio.css?v=dual-screen" />
+  </head>
+  <body>
+    <header class="site-header">
+      <div class="wrap nav">
+        <a class="brand" href="./"
+          ><img src="./demo/boxscreen.svg" width="32" height="32" alt="" />BoxScreen</a
+        >
+        <nav aria-label="网站导航">
+          <a href="./guides/OPERATION_GUIDE_zh-CN.html">使用手册</a
+          ><a class="repo-link" href="https://github.com/armyja/boxscreen">GitHub ↗</a
+          ><a class="download" href="https://github.com/armyja/boxscreen/releases/latest"
+            ><svg class="icon"><use href="./demo/icons.svg#download" /></svg>下载 APK</a
+          >
+        </nav>
+      </div>
+    </header>
+    <main class="wrap">
+      <div class="intro">
+        <div>
+          <h1>BoxScreen 双屏体验</h1>
+          <p>让 Android 应用独立运行在外接屏上。在这里点开相册，再把便签放到旁边。</p>
+        </div>
+        <a class="help-link" href="#gestures">操作说明 <span aria-hidden="true">↓</span></a>
+      </div>
+      <section class="bench" id="demo" aria-label="BoxScreen 可操作的双屏演示">
+        <div class="bench-strip">
+          <span class="live"><i></i>交互演示</span
+          ><span id="output-status" role="status">外接屏已连接 · 等待打开应用</span>
+        </div>
+        <div class="devices">
+          <div class="device-column phone-column" id="phone-device">
+            <div class="phone-slot">
+              <div class="phone-shell" id="phone-shell">
+                <canvas class="hardware" aria-hidden="true"></canvas><i class="phone-rocker"></i
+                ><i class="phone-power"></i><i class="antenna"></i><i class="earpiece"></i>
+                <section class="phone-screen" id="phone-screen" aria-label="手机控制端">
+                  <div class="phone-status">
+                    <time class="local-time">09:41</time
+                    ><span class="phone-system"
+                      ><svg class="icon"><use href="./demo/icons.svg#wifi" /></svg
+                      ><i class="signal"></i><i class="battery"></i
+                    ></span>
+                  </div>
+                  <i class="camera" aria-hidden="true"></i>
+                  <div class="phone-title">
+                    <button id="phone-back" class="icon-button" aria-label="返回手机首页" hidden>
+                      <svg class="icon"><use href="./demo/icons.svg#back" /></svg></button
+                    ><strong id="phone-title">BoxScreen</strong
+                    ><button
+                      id="phone-settings"
+                      class="icon-button"
+                      aria-label="打开 BoxScreen 设置"
+                    >
+                      <svg class="icon"><use href="./demo/icons.svg#settings" /></svg>
+                    </button>
+                  </div>
+                  <div id="phone-home" class="phone-body">
+                    <h2>外接显示器与控制</h2>
+                    <div class="native-card control-card">
+                      <div class="display-status">
+                        <i></i>
+                        <div>
+                          <b>外接屏 H24T7</b><small id="display-spec">2560 × 1440 @ 60 Hz</small>
+                        </div>
+                        <span class="badge">Shizuku</span>
+                      </div>
+                      <div class="phone-buttons">
+                        <button id="mouse-route">开启鼠标</button
+                        ><button data-action="rotate">横屏 · 切换竖屏</button
+                        ><button id="blackout">手机黑屏</button><button id="stop">停止输出</button>
+                      </div>
+                      <label class="dpi-row" for="phone-dpi"
+                        ><b>虚拟屏 DPI</b><output class="badge dpi-value">300</output
+                        ><small>140 — 600</small></label
+                      >
+                      <input
+                        type="range"
+                        class="slider"
+                        id="phone-dpi"
+                        min="140"
+                        max="600"
+                        step="10"
+                        value="300"
+                      />
+                    </div>
+                    <div class="app-list-heading">
+                      <h2>可启动的应用 <span id="app-count">4</span></h2>
+                      <button class="native-button" id="favorites">编辑收藏</button>
+                    </div>
+                    <label class="search"
+                      ><svg class="icon"><use href="./demo/icons.svg#search" /></svg
+                      ><input
+                        id="search"
+                        type="search"
+                        placeholder="搜索应用名称或包名…"
+                        aria-label="搜索示例应用"
+                    /></label>
+                    <div id="phone-apps" class="native-card app-grid"></div>
+                  </div>
+                  <div id="settings-page" class="phone-body" hidden>
+                    <h2>显示与控制</h2>
+                    <div class="native-card settings-card">
+                      <label>深色模式<input type="checkbox" id="dark-mode" /></label>
+                      <label
+                        >开启鼠标后自动黑屏<input type="checkbox" id="auto-black" checked
+                      /></label>
+                      <a href="./guides/OPERATION_GUIDE_zh-CN.html">帮助文档 <span>›</span></a>
+                    </div>
+                  </div>
+                  <div class="phone-nav" aria-hidden="true"><i></i></div>
+                  <button id="wake" hidden aria-label="点亮手机屏幕">轻点唤醒</button>
+                </section>
+              </div>
+            </div>
+            <div class="device-caption">
+              <svg class="icon"><use href="./demo/icons.svg#phone" /></svg
+              ><strong>手机控制端</strong><span id="phone-caption">点选应用</span>
+            </div>
+          </div>
+          <div class="device-column monitor-column" id="monitor-device">
+            <div class="monitor-slot" id="monitor-slot">
+              <div class="stand-post"></div>
+              <div class="stand-foot"></div>
+              <div class="monitor-shell" id="monitor-shell">
+                <canvas class="hardware" aria-hidden="true"></canvas><i class="power-led"></i>
+                <section id="screen" class="monitor-screen" aria-label="可操作的外接屏">
+                  <div id="standby">
+                    <div class="standby-copy">
+                      <svg class="icon"><use href="./demo/icons.svg#monitor" /></svg>
+                      <h2>外接屏已就绪</h2>
+                      <p>在手机上点选一个应用</p>
+                    </div>
+                  </div>
+                  <div id="panes" hidden></div>
+                  <button
+                    id="handle"
+                    aria-label="分屏滑块，点击交换，拖动调整，长按管理"
+                    title="点击交换 · 拖动调节 · 长按管理"
+                    hidden
+                  ></button>
+                  <div id="split-menu" hidden></div>
+                  <button
+                    id="top-edge"
+                    hidden
+                    aria-label="展开外接屏快捷面板"
+                    title="下拉或点击展开快捷面板"
+                  >
+                    <i></i>
+                  </button>
+                  <div id="shade" hidden>
+                    <div id="recent-bar">
+                      <button id="pull" class="icon-button" aria-label="展开或收起快捷面板">
+                        <svg class="icon"><use href="./demo/icons.svg#expand" /></svg>
+                      </button>
+                      <div id="recents" aria-label="最近任务"></div>
+                      <button
+                        class="icon-button close-task"
+                        id="close-task"
+                        aria-label="关闭当前任务"
+                      >
+                        <svg class="icon"><use href="./demo/icons.svg#close" /></svg>
+                      </button>
+                    </div>
+                    <div id="panel" hidden>
+                      <section class="notifications">
+                        <h3>通知</h3>
+                        <p>暂无通知</p>
+                      </section>
+                      <div class="panel-controls">
+                        <div class="panel-tools">
+                          <label class="panel-slider"
+                            >DPI <output class="badge dpi-value">300</output
+                            ><input
+                              id="panel-dpi"
+                              class="slider"
+                              type="range"
+                              min="140"
+                              max="600"
+                              step="10"
+                              value="300" /></label
+                          ><button id="edit-tiles" aria-pressed="false">定制</button>
+                        </div>
+                        <p id="tile-hint" hidden>拖动或依次点选两个开关，互换位置。</p>
+                        <div class="tile-grid">
+                          <button data-action="split">
+                            <svg class="icon"><use href="./demo/icons.svg#split" /></svg
+                            ><span>分屏</span></button
+                          ><button data-action="rotate">
+                            <svg class="icon"><use href="./demo/icons.svg#rotate" /></svg
+                            ><span>横/竖屏</span></button
+                          ><button id="input-mode"></button
+                          ><button id="panel-host">
+                            <svg class="icon"><use href="./demo/icons.svg#monitor" /></svg
+                            ><span>BoxScreen</span>
+                          </button>
+                        </div>
+                        <div id="panel-apps" class="app-grid" aria-label="快捷应用"></div>
+                      </div>
+                    </div>
+                  </div>
+                  <button id="resume-route" hidden>鼠标已关闭 · 重新开启</button>
+                </section>
+              </div>
+            </div>
+            <div class="device-caption">
+              <svg class="icon"><use href="./demo/icons.svg#monitor" /></svg
+              ><strong>外接显示器</strong><span id="monitor-caption">16:9 横屏</span
+              ><a class="return-phone" href="#phone-device">回手机 ↑</a>
+            </div>
+          </div>
+        </div>
+        <div class="bench-tip">
+          <svg class="icon"><use href="./demo/icons.svg#pointer" /></svg
+          ><span id="tip" role="status"
+            >从手机的「相册」开始。两块屏幕都可以用鼠标或触屏操作。</span
+          >
+        </div>
+      </section>
+      <noscript><p>请启用 JavaScript 来操作双屏演示。下方的手册也可以直接阅读。</p></noscript>
+      <section class="guide" id="gestures">
+        <div class="guide-title">
+          <h2>怎么操作</h2>
+          <p>网页使用示例应用，可直接体验，无需连接设备。</p>
+        </div>
+        <div class="how">
+          <svg class="icon"><use href="./demo/icons.svg#phone" /></svg>
+          <h3>从手机打开应用</h3>
+          <p>点应用图标，外接屏会显示对应界面。手机自动黑屏后，轻点手机即可唤醒。</p>
+        </div>
+        <div class="how">
+          <svg class="icon"><use href="./demo/icons.svg#expand" /></svg>
+          <h3>拉开外接屏面板</h3>
+          <p>鼠标移到外接屏上沿，再按住向下拖。也可以直接点上沿的短线，打开分屏或切换应用。</p>
+        </div>
+        <div class="how">
+          <svg class="icon"><use href="./demo/icons.svg#split" /></svg>
+          <h3>调整两个应用</h3>
+          <p>在空栏选第二个应用。靠近分界处的小滑块，单击交换、拖动调宽、长按管理分栏。</p>
+        </div>
+      </section>
+      <section class="connection">
+        <h2>在手机上使用 BoxScreen</h2>
+        <p>
+          用支持视频输出的 USB-C 线将手机接到显示器，启动 Shizuku 并授权
+          BoxScreen，再从手机的应用列表点选应用。项目已适配一加 16（PYB110）和一加 8（IN2010，第三方
+          Android 16）。
+        </p>
+        <a href="./guides/OPERATION_GUIDE_zh-CN.html">阅读连接指南 ↗</a>
+      </section>
+    </main>
+    <footer class="wrap">
+      <span>BoxScreen · MIT 开源项目</span>
+      <details class="photo-sources">
+        <summary>演示照片来源</summary>
+        <p>
+          提顿山脉由 Iburiedpaul 拍摄，已缩放和压缩。<a
+            href="https://commons.wikimedia.org/wiki/File:Grand_Teton_National_Park.jpg"
+            >原图</a
+          >
+          · <a href="https://creativecommons.org/licenses/by/2.0/">CC BY 2.0</a>
+        </p>
+        <p>
+          蓝色星球由 NASA 阿波罗 17 号乘组拍摄。<a
+            href="https://commons.wikimedia.org/wiki/File:The_Earth_seen_from_Apollo_17.jpg"
+            >原图</a
+          >
+        </p>
+      </details>
+      <a href="https://github.com/armyja/boxscreen">GitHub 仓库 ↗</a>
+    </footer>
+    <script type="module" src="./studio.js?v=dual-screen"></script>
+  </body>
+</html>
