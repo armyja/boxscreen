@@ -1,6 +1,12 @@
 # BoxScreen
 
-[产品主页](https://armyja.github.io/boxscreen/)
+**Language:** [English](README.en.md) · **中文**
+
+[产品主页 / Product Homepage](https://armyja.github.io/boxscreen/) · [Latest Release (v1.0.27)](https://github.com/armyja/boxscreen/releases/latest) · [MIT License](LICENSE)
+
+> **English Overview** — BoxScreen turns an Android phone into a **mouse-first Android TV box / desktop** using an external display. Unlike screen mirroring or PC-tethered scrcpy launchers, apps run independently on a native `DisplayManager` virtual display with zero streaming-encoding overhead, custom cursor routing (right-click = Back, middle-click = Menu), adjustable DPI (140–600), split-screen with background pair restore, notification/quick-settings panel, gamepad passthrough, and automatic phone black-out. Ships as a single APK + Shizuku (**26 public releases**, **337+ downloads**, **MIT licensed**). See the [full English README](README.en.md).
+
+---
 
 BoxScreen 把手机变成一台「安卓盒子」：外接显示器上独立运行安卓应用，以**鼠标为核心输入**进行大屏展示与操作——看视频、玩游戏、轻办公。手机屏幕保留控制界面，外接屏显示所选应用。当前版本支持下方列出的 OnePlus 16 和 OnePlus 8 两种设备与系统配置。
 
