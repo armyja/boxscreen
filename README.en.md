@@ -2,13 +2,13 @@
 
 **Language:** **English** · [中文](README.md)
 
-[Product Homepage](https://armyja.github.io/boxscreen/) · [Latest Release (v1.0.27)](https://github.com/armyja/boxscreen/releases/latest) · [MIT License](LICENSE)
+[Product Homepage](https://armyja.github.io/boxscreen/) · [Latest Release (v1.0.28)](https://github.com/armyja/boxscreen/releases/latest) · [MIT License](LICENSE)
 
 BoxScreen turns an Android phone into a **mouse-first Android TV box / desktop** on an external display—built for watching video, gaming, and light office work. The phone screen stays as a compact controller while your selected apps run independently on the external monitor.
 
-> **Current public release: v1.0.27** (26 releases, 337+ total GitHub Release downloads). The external quick panel supports viewing and clearing notifications, customizing quick toggles, long-pressing toggles to jump to system settings, and drag-to-reorder; the split-screen divider intercepts mouse input only within its own bounds.
+> **BoxScreen v1.0.28** adds Clear Glass. The original Liquid Glass theme is now called Frosted Glass and keeps its previous appearance after the update.
 
-A BoxScreen app shortcut is included in the quick toggles so you can open BoxScreen directly on the external display. Toggle items and column count can also be managed from the phone's settings. See the [v1.0.27 release notes](docs/releases/RELEASE_NOTES_v1.0.27.md) and the [documentation index](docs/README.md) (Chinese).
+BoxScreen now sends output only to verified physical monitors. Unplugging the monitor returns the mouse to the phone and keeps your split-screen session. Reconnecting restores the session and mouse routing. See the [v1.0.28 release notes](docs/releases/RELEASE_NOTES_v1.0.28.md) and the [documentation index](docs/README.md) (in Chinese).
 
 ## Architecture Overview
 
@@ -58,7 +58,7 @@ Full gesture diagrams and user documentation are available in the [Chinese User 
 
 ## Download & Install
 
-Download the latest signed APK from [GitHub Releases](https://github.com/armyja/boxscreen/releases/latest). `v1.0.27` is signed with the project release key and upgrades in place over previous official releases (debug builds have a different signature and must be uninstalled first).
+Download the latest signed APK from [GitHub Releases](https://github.com/armyja/boxscreen/releases/latest). `v1.0.28` is signed with the project release key and upgrades in place over previous official releases (debug builds have a different signature and must be uninstalled first).
 
 ## Build from Source
 
