@@ -5384,28 +5384,29 @@ public final class MainActivity extends Activity {
                     panelDp(1), panelDp(1), panelPaint);
         }
 
-        // Only the parent sheet samples the screen. Mark the controls directly on
-        // that surface, with a stronger outline for hover and a flat wash on press.
+        // Keep the same neutral hairline in every state. Hover changes the fill
+        // only, so it stays distinct from the blue tint of an enabled switch.
         private void drawSheetMark(Canvas canvas, SmartisanPalette t, RectF rect, float radius,
                 boolean active, boolean pressed) {
             boolean hover = pointerVisible && forwarding && rect.contains(pointerX, pointerY);
-            int wash = active ? (t.isDark ? 0x66205292 : 0x62b5deff)
-                    : (t.isDark ? 0x16030c17 : 0x16ffffff);
+            int wash;
             if (pressed) {
-                wash = active ? (t.isDark ? 0xb01c4987 : 0xb0a5d3ff)
-                        : (t.isDark ? 0x78030c17 : 0x78ffffff);
+                wash = t.isDark ? 0x96030812 : 0x64b7bfcb;
+            } else if (hover) {
+                wash = active ? (t.isDark ? 0x90355f88 : 0xa8d7edff)
+                        : (t.isDark ? 0x22ffffff : 0x68f4f4f4);
+            } else {
+                wash = active ? (t.isDark ? 0x66245387 : 0x5cafd9ff)
+                        : (t.isDark ? 0x16030812 : 0x16ffffff);
             }
-            int line = active ? (t.isDark ? 0xb791caff : 0x98316fbb)
-                    : (t.isDark ? 0x40ffffff : 0x30112c48);
-            if (hover || pressed) line = t.isDark ? 0xe6d6eeff : 0xd41d5592;
 
             panelPaint.setShader(null);
             panelPaint.setStyle(Paint.Style.FILL);
             panelPaint.setColor(wash);
             canvas.drawRoundRect(rect, radius, radius, panelPaint);
             panelPaint.setStyle(Paint.Style.STROKE);
-            panelPaint.setStrokeWidth(Math.max(1f, panelDp(hover || pressed ? 1.25f : 0.65f)));
-            panelPaint.setColor(line);
+            panelPaint.setStrokeWidth(Math.max(1f, panelDp(0.5f)));
+            panelPaint.setColor(t.isDark ? 0x2cffffff : 0x1c000000);
             canvas.drawRoundRect(rect, radius, radius, panelPaint);
             panelPaint.setStyle(Paint.Style.FILL);
         }

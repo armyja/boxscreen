@@ -118,13 +118,13 @@ final class LiquidGlassEngine {
         // The sheet owns the only backdrop. tintAlpha is the minimum tint on a
         // favorable background. The non-optical fallback has a uniform, safer tint.
         private static final LiquidGlassParams EXTERNAL_PANEL_LIGHT = new LiquidGlassParams(
-                28f, 1.06f, 0.70f, 0.0f, 0.20f,
+                4.5f, 1.06f, 0.70f, 0.0f, 0.06f,
                 0x18000000,
                 0xc6f2f7fd, 0xc6f2f7fd, 0xb8ffffff,
                 true, true, true);
 
         private static final LiquidGlassParams EXTERNAL_PANEL_DARK = new LiquidGlassParams(
-                28f, 1.06f, 0.70f, 1.0f, 0.29f,
+                4.5f, 1.06f, 0.70f, 1.0f, 0.09f,
                 0x32000000,
                 0xd010151d, 0xd010151d, 0x55ffffff,
                 true, true, true);
@@ -885,11 +885,15 @@ final class LiquidGlassEngine {
                 + "    if (k < 0.0) return I;\n"
                 + "    return eta * I - (eta * NdotI + sqrt(k)) * N;\n"
                 + "}\n"
-                // Apply the same continuous curve to every blurred sample. No
-                // screen coordinates, text masks, CPU readback or theme changes.
-                + "float sheetTint(float luma) {\n"
-                + "    float risk = mix(1.0 - luma, luma, darkMode);\n"
-                + "    return mix(tintAlpha, mix(0.58, 0.69, darkMode), clamp(risk, 0.0, 1.0));\n"
+                // Tint the face and bevel identically. Ease into the contrast limit
+                // and retain some chroma so dark details don't all turn grey.
+                + "half3 sheetColor(half3 c, half3 tint, half luma) {\n"
+                + "    float y = clamp(float(luma), 0.0, 1.0);\n"
+                + "    float risk = mix(1.0 - y, y, darkMode);\n"
+                + "    risk += mix(0.25, 0.50, darkMode) * risk * (1.0 - risk);\n"
+                + "    half amount = half(mix(tintAlpha, mix(0.55, 0.67, darkMode), risk));\n"
+                + "    half3 chroma = c - half3(luma);\n"
+                + "    return clamp(mix(c, tint, amount) + chroma * (amount * half(0.45)), half3(0.0), half3(1.0));\n"
                 + "}\n"
                 + "half4 main(float2 coord) {\n"
                 + "    float2 halfSize = max(size * 0.5, float2(1.0));\n"
@@ -904,7 +908,7 @@ final class LiquidGlassEngine {
                 + "        half luma = dot(c, half3(0.2126, 0.7152, 0.0722));\n"
                 + "        c = mix(half3(luma), c, half(1.12));\n"
                 + "        half3 tint = mix(half3(0.97, 0.985, 1.0), half3(0.07, 0.10, 0.15), half(darkMode));\n"
-                + "        if (externalSheet > 0.5) return half4(mix(c, tint, half(sheetTint(float(luma)))), 1.0);\n"
+                + "        if (externalSheet > 0.5) return half4(sheetColor(c, tint, luma), 1.0);\n"
                 + "        float lightTint = mix(tintAlpha, min(tintAlpha + 0.44, 0.72), smoothstep(0.55, 0.08, float(luma)));\n"
                 + "        float darkTint = mix(min(tintAlpha, 0.30), max(tintAlpha, 0.60), smoothstep(0.38, 0.86, float(luma)));\n"
                 + "        float localTint = mix(lightTint, darkTint, clamp(darkMode, 0.0, 1.0));\n"
@@ -949,7 +953,7 @@ final class LiquidGlassEngine {
                 + "    float lightTint = mix(tintAlpha, min(tintAlpha + 0.44, 0.72), smoothstep(0.55, 0.08, float(luma)));\n"
                 + "    float darkTint = mix(min(tintAlpha, 0.30), max(tintAlpha, 0.60), smoothstep(0.38, 0.86, float(luma)));\n"
                 + "    float localTint = mix(lightTint, darkTint, clamp(darkMode, 0.0, 1.0));\n"
-                + "    c = mix(c, tint, half(externalSheet > 0.5 ? sheetTint(float(luma)) : localTint));\n"
+                + "    c = externalSheet > 0.5 ? sheetColor(c, tint, luma) : mix(c, tint, half(localTint));\n"
                 + "    float fresnel = 0.04 + 0.96 * pow(1.0 - normal.z, 5.0);\n"
                 + "    half3 env = content.eval(clamp(coord + n2 * 34.0 * scale, float2(0.5), maxUV)).rgb;\n"
                 + "    c = mix(c, env, half(fresnel * 0.14));\n"
