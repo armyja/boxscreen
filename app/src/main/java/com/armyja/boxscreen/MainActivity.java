@@ -459,7 +459,6 @@ public final class MainActivity extends Activity {
     private DisplayManager displayManager;
     private InputManager inputManager;
     private volatile boolean gamepadClearPending;
-    private Display externalDisplay;
     private int baseWidth;
     private int baseHeight;
     private int densityDpi = 250;
@@ -620,6 +619,7 @@ public final class MainActivity extends Activity {
     private final ServiceConnection shizukuServiceConnection = new ServiceConnection() {
         @Override public void onServiceConnected(ComponentName name, IBinder binder) {
             displayService = IDisplayService.Stub.asInterface(binder);
+            updateMonitorLabel();
             if (virtualDisplayId < 0) restorePrimaryDensity();
             updateShizukuBadge();
             ensureNotificationListenerPermissionAsync();
@@ -633,10 +633,8 @@ public final class MainActivity extends Activity {
         @Override public void onServiceDisconnected(ComponentName name) {
             displayService = null;
             virtualDisplayId = -1;
-            mouseBound = false;
-            boundMouseDescriptor = null;
-            if (mousePointerView != null) mousePointerView.setForwarding(false);
-            restorePhoneScreen();
+            if (outputOwner == MainActivity.this) stopOutput();
+            updateMonitorLabel();
             updateMouseRouteButton();
             updateShizukuBadge();
             status("Shizuku 服务已断开");
@@ -648,6 +646,7 @@ public final class MainActivity extends Activity {
         if (requestCode == SHIZUKU_REQUEST && grantResult == PackageManager.PERMISSION_GRANTED) {
             bindShizukuService();
         } else if (requestCode == SHIZUKU_REQUEST) {
+            startPending = false;
             status("未授予 Shizuku 权限");
         }
     };
@@ -660,7 +659,7 @@ public final class MainActivity extends Activity {
 
     private final InputManager.InputDeviceListener inputDeviceListener = new InputManager.InputDeviceListener() {
         @Override public void onInputDeviceAdded(int deviceId) {
-            if (virtualDisplayId >= 0) clearGamepadDisplayAssociations();
+            if (presentation != null && virtualDisplayId >= 0) clearGamepadDisplayAssociations();
         }
         @Override public void onInputDeviceRemoved(int deviceId) { }
         @Override public void onInputDeviceChanged(int deviceId) { }
@@ -668,31 +667,40 @@ public final class MainActivity extends Activity {
 
     private final DisplayManager.DisplayListener displayListener = new DisplayManager.DisplayListener() {
         @Override public void onDisplayAdded(int displayId) {
-            externalDisplay = findExternalDisplay();
-            if (monitorView != null) updateMonitorLabel();
-            if (reconnectOutputAfterDisplayChange) scheduleExternalDisplayRecovery(0);
+            handleMonitorChange(displayId, 0);
         }
         @Override public void onDisplayRemoved(int displayId) {
-            if (displayId == (externalDisplay == null ? -1 : externalDisplay.getDisplayId())) {
+            if (presentation != null) {
+                if (displayId != presentation.getDisplay().getDisplayId()) return;
                 beginExternalDisplayRecovery();
             }
-            externalDisplay = findExternalDisplay();
-            if (monitorView != null) updateMonitorLabel();
+            updateMonitorLabel();
         }
         @Override public void onDisplayChanged(int displayId) {
-            externalDisplay = findExternalDisplay();
-            if (monitorView != null) updateMonitorLabel();
-            if (reconnectOutputAfterDisplayChange) {
-                scheduleExternalDisplayRecovery(DISPLAY_RECOVERY_DELAY_MS);
-            } else if (presentation != null && externalDisplay != null
-                    && presentation.getDisplay().getDisplayId() != externalDisplay.getDisplayId()) {
+            handleMonitorChange(displayId, DISPLAY_RECOVERY_DELAY_MS);
+        }
+    };
+
+    private void handleMonitorChange(int displayId, long delayMs) {
+        // A running output belongs to its Presentation, even if a larger display appears.
+        if (presentation != null) {
+            if (displayId != presentation.getDisplay().getDisplayId()) return;
+            if (!isPhysicalOutput(presentation.getDisplay())) {
                 beginExternalDisplayRecovery();
-            } else if (presentation != null) {
+            } else {
                 if (refreshExternalDisplayGeometry()) resizeVirtualDisplay();
                 updateOutputLayout();
             }
+        } else {
+            Display display = displayManager.getDisplay(displayId);
+            if (!isPresentationCandidate(display)) return;
+            if (displayService != null && !isPhysicalOutput(display)) return;
+            if (reconnectOutputAfterDisplayChange && displayService != null) {
+                scheduleExternalDisplayRecovery(delayMs);
+            }
         }
-    };
+        updateMonitorLabel();
+    }
 
     /**
      * The phone panel is laid out once and must fit whatever density the device reports. A
@@ -753,7 +761,6 @@ public final class MainActivity extends Activity {
         Shizuku.addRequestPermissionResultListener(permissionListener);
         Shizuku.addBinderReceivedListenerSticky(binderReceivedListener);
         Shizuku.addBinderDeadListener(binderDeadListener);
-        externalDisplay = findExternalDisplay();
         showSystemApps = preferences.getBoolean("show_system_apps", false);
         selectedIconPack = preferences.getString(PREF_APP_ICON_PACK, "");
         iconPackManager = new IconPackManager(this);
@@ -810,8 +817,7 @@ public final class MainActivity extends Activity {
             applyThemeModeState(savedMode);
         }
         applyPendingPrimaryBlackout();
-        externalDisplay = findExternalDisplay();
-        if (monitorView != null) updateMonitorLabel();
+        updateMonitorLabel();
         updateShizukuBadge();
         ensureNotificationListenerPermissionAsync();
         refreshSettingsSummaries();
@@ -827,8 +833,7 @@ public final class MainActivity extends Activity {
         syncSystemNightAcrossInstances(isNightConfig(newConfig));
         if ((diff & LAYOUT_CONFIG_MASK) != 0) {
             applyPendingPrimaryBlackout();
-            externalDisplay = findExternalDisplay();
-            if (monitorView != null) updateMonitorLabel();
+            updateMonitorLabel();
             if (refreshExternalDisplayGeometry()) resizeVirtualDisplay();
             updateOutputLayout();
             if (appGrid != null) {
@@ -1174,8 +1179,8 @@ public final class MainActivity extends Activity {
 
     private void requestShizukuAndStart() {
         if (startPending) return;
-        externalDisplay = findExternalDisplay();
-        if (externalDisplay == null) {
+        if (!hasPresentationCandidate()) {
+            pendingLaunchPackage = pendingLaunchActivity = null;
             status("没有检测到外接显示器");
             updateMonitorLabel();
             return;
@@ -1205,10 +1210,11 @@ public final class MainActivity extends Activity {
                     new ComponentName(getPackageName(), PrivilegedDisplayService.class.getName()))
                     .daemon(false)
                     .processNameSuffix("display")
-                    .version(39);
+                    .version(40);
             Shizuku.bindUserService(shizukuServiceArgs, shizukuServiceConnection);
             status("正在连接 Shizuku 主机服务…");
         } catch (RuntimeException e) {
+            startPending = false;
             status("Shizuku 连接失败：" + e.getMessage());
         }
     }
@@ -1216,6 +1222,10 @@ public final class MainActivity extends Activity {
     private void showExternalOutput() {
         if (outputOwner != null && outputOwner != this) return;
         if (presentation != null) {
+            if (!isPhysicalOutput(presentation.getDisplay())) {
+                beginExternalDisplayRecovery();
+                return;
+            }
             if (virtualDisplayId >= 0) {
                 launchPendingApp();
                 return;
@@ -1224,13 +1234,20 @@ public final class MainActivity extends Activity {
                 attachOutputSurface();
                 return;
             }
-            stopOutput();
+            dismissOutputWindow();
         }
-        externalDisplay = findExternalDisplay();
-        if (externalDisplay == null || displayService == null) {
-            status("外接显示器或 Shizuku 服务不可用");
+        Display externalDisplay = findExternalDisplay();
+        if (externalDisplay == null) {
+            pendingLaunchPackage = pendingLaunchActivity = null;
+            status("未能确认实体外接显示器，已跳过输出");
             return;
         }
+        startPresentation(externalDisplay);
+    }
+
+    private void startPresentation(Display externalDisplay) {
+        reconnectOutputAfterDisplayChange = false;
+        displayRecoveryHandler.removeCallbacks(recoverExternalDisplay);
         Display.Mode mode = externalDisplay.getMode();
         baseWidth = mode.getPhysicalWidth();
         baseHeight = mode.getPhysicalHeight();
@@ -1259,6 +1276,7 @@ public final class MainActivity extends Activity {
                     | WindowManager.LayoutParams.FLAG_FULLSCREEN
                     | WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE);
             FrameLayout frame = new FrameLayout(this);
+            // Keep the opaque backing inside this verified monitor's Presentation.
             frame.setBackgroundColor(0xff000000);
             outputSurface = newOutputView();
             frame.addView(outputSurface);
@@ -1272,6 +1290,7 @@ public final class MainActivity extends Activity {
             KeepAliveService.start(this);
             status("外接输出已启动：" + baseWidth + "×" + baseHeight + "，" + densityDpi + " dpi");
         } catch (RuntimeException e) {
+            dismissOutputWindow();
             status("无法在外接显示器上显示：" + e.getMessage());
         }
     }
@@ -1479,7 +1498,7 @@ public final class MainActivity extends Activity {
 
     private void createVirtualDisplay() {
         View view = outputSurface;
-        if (displayService == null || !isOutputAvailable(view)) return;
+        if (presentation == null || displayService == null || !isOutputAvailable(view)) return;
         int width = portraitMode ? baseHeight : baseWidth;
         int height = portraitMode ? baseWidth : baseHeight;
         try {
@@ -1516,7 +1535,11 @@ public final class MainActivity extends Activity {
 
     private void attachOutputSurface() {
         View view = outputSurface;
-        if (displayService == null || !isOutputAvailable(view)) return;
+        if (presentation == null || displayService == null || !isOutputAvailable(view)) return;
+        if (!isPhysicalOutput(presentation.getDisplay())) {
+            beginExternalDisplayRecovery();
+            return;
+        }
         int width = portraitMode ? baseHeight : baseWidth;
         int height = portraitMode ? baseWidth : baseHeight;
         setOutputBufferSize(width, height);
@@ -1545,12 +1568,14 @@ public final class MainActivity extends Activity {
                 releaseOutputSurface(view, surface);
             }
             virtualDisplayId = existing;
+            updateMouseRouteButton();
             removePreviousOutput();
             Log.i(TAG, "re-attached existing virtual display id=" + existing);
             status("已接回运行中的虚拟屏 display ID=" + existing);
             syncSplitState();
             applyDensitySync();
             refreshVirtualDisplayLayout("re-attach virtual display");
+            launchPendingApp();
             return;
         }
 
@@ -1561,7 +1586,9 @@ public final class MainActivity extends Activity {
             Log.i(TAG, "reattached output surface to virtual display=" + virtualDisplayId);
             updateOutputLayout();
             if (mouseBound && boundMouseDescriptor != null) rebindMouseToExternalDisplay();
+            updateMouseRouteButton();
             status("外接屏已恢复，继续使用虚拟屏 ID=" + virtualDisplayId);
+            launchPendingApp();
         } catch (RemoteException | RuntimeException e) {
             Log.e(TAG, "failed to reattach surface; recreating virtual display", e);
             virtualDisplayId = -1;
@@ -1750,7 +1777,14 @@ public final class MainActivity extends Activity {
         if (presentation == null && virtualDisplayId < 0) return;
         reconnectOutputAfterDisplayChange = true;
         displayRecoveryAttempts = 0;
+        if (mousePointerView != null) mousePointerView.setForwarding(false);
         detachOutputSurfaceForRecreation();
+        dismissOutputWindow();
+        status("外接显示器正在重新连接，虚拟屏会保留");
+        scheduleExternalDisplayRecovery(DISPLAY_RECOVERY_DELAY_MS);
+    }
+
+    private void dismissOutputWindow() {
         Presentation oldPresentation = presentation;
         presentation = null;
         outputSurface = previousOutputSurface = null;
@@ -1760,8 +1794,9 @@ public final class MainActivity extends Activity {
             try { oldPresentation.dismiss(); }
             catch (RuntimeException e) { Log.w(TAG, "failed to dismiss removed display presentation", e); }
         }
-        status("外接显示器正在重新连接，虚拟屏会保留");
-        scheduleExternalDisplayRecovery(DISPLAY_RECOVERY_DELAY_MS);
+        blackoutWhenOnPrimary = false;
+        restorePhoneScreen();
+        updateMouseRouteButton();
     }
 
     private void scheduleExternalDisplayRecovery(long delayMs) {
@@ -1770,7 +1805,8 @@ public final class MainActivity extends Activity {
     }
 
     private void recoverExternalDisplay() {
-        externalDisplay = findExternalDisplay();
+        if (!reconnectOutputAfterDisplayChange || (outputOwner != null && outputOwner != this)) return;
+        Display externalDisplay = findExternalDisplay();
         if (externalDisplay == null) {
             if (++displayRecoveryAttempts < MAX_DISPLAY_RECOVERY_ATTEMPTS) {
                 scheduleExternalDisplayRecovery(DISPLAY_RECOVERY_DELAY_MS);
@@ -1779,27 +1815,19 @@ public final class MainActivity extends Activity {
                         + " recovery attempts");
                 status("外接显示器尚未恢复；虚拟屏仍保留，可重新连接显示器后再打开应用");
             }
-            if (monitorView != null) updateMonitorLabel();
-            return;
-        }
-
-        if (monitorView != null) updateMonitorLabel();
-        if (!reconnectOutputAfterDisplayChange) return;
-        reconnectOutputAfterDisplayChange = false;
-        if (displayService == null) {
-            startPending = true;
-            bindShizukuService();
+            updateMonitorLabel();
             return;
         }
 
         Log.i(TAG, "recreating external presentation on display=" + externalDisplay.getDisplayId()
                 + " while keeping virtual display=" + virtualDisplayId);
-        showExternalOutput();
+        startPresentation(externalDisplay);
+        updateMonitorLabel();
     }
 
     private void clearGamepadDisplayAssociations() {
         final IDisplayService service = displayService;
-        if (service == null || gamepadClearPending) return;
+        if (service == null || presentation == null || gamepadClearPending) return;
         gamepadClearPending = true;
         new Thread(() -> {
             try {
@@ -1814,13 +1842,16 @@ public final class MainActivity extends Activity {
     }
 
     private void rebindMouseToExternalDisplay() {
-        if (displayService == null || externalDisplay == null || boundMouseDescriptor == null) return;
+        if (displayService == null || presentation == null || boundMouseDescriptor == null) return;
         try {
-            displayService.setMouseDisplay(boundMouseDescriptor, externalDisplay.getDisplayId());
+            displayService.setMouseDisplay(boundMouseDescriptor, presentation.getDisplay().getDisplayId());
             if (mousePointerView != null) mousePointerView.setForwarding(true);
             Log.i(TAG, "restored mouse association to external display="
-                    + externalDisplay.getDisplayId());
+                    + presentation.getDisplay().getDisplayId());
         } catch (RemoteException | RuntimeException e) {
+            mouseBound = false;
+            boundMouseDescriptor = null;
+            updateMouseRouteButton();
             Log.e(TAG, "failed to restore mouse association after display reconnect", e);
         }
     }
@@ -2054,7 +2085,8 @@ public final class MainActivity extends Activity {
             outputOwner.stopOutput();
             return;
         }
-        blackoutWhenOnPrimary = false;
+        startPending = false;
+        pendingLaunchPackage = pendingLaunchActivity = null;
         if (outputOwner == this) outputOwner = null;
         splitActive = splitChoosing = false;
         restorePrimaryDensity();
@@ -2066,25 +2098,18 @@ public final class MainActivity extends Activity {
         mouseBound = false;
         boundMouseDescriptor = null;
         if (mousePointerView != null) mousePointerView.setForwarding(false);
-        restorePhoneScreen();
-        updateMouseRouteButton();
         if (virtualDisplayId >= 0 && displayService != null) {
             try { displayService.releaseDisplay(); } catch (RemoteException ignored) { }
         }
         virtualDisplayId = -1;
         captureBlockedDisplay = false;
-        if (presentation != null) {
-            presentation.dismiss();
-            presentation = null;
-        }
-        outputSurface = previousOutputSurface = null;
-        transitionFramesRemaining = 0;
+        dismissOutputWindow();
         KeepAliveService.stop(this);
         status("虚拟屏已停止");
     }
 
     private void toggleMouseRoute() {
-        if (displayService == null || virtualDisplayId < 0) {
+        if (presentation == null || displayService == null || virtualDisplayId < 0) {
             status("请先创建虚拟屏");
             return;
         }
@@ -2106,11 +2131,7 @@ public final class MainActivity extends Activity {
                     status("未检测到已连接的外接鼠标");
                     return;
                 }
-                if (externalDisplay == null) {
-                    status("未检测到外接显示器");
-                    return;
-                }
-                displayService.setMouseDisplay(descriptor, externalDisplay.getDisplayId());
+                displayService.setMouseDisplay(descriptor, presentation.getDisplay().getDisplayId());
                 boundMouseDescriptor = descriptor;
                 mouseBound = true;
                 autoMouseSuppressed = false;
@@ -2129,11 +2150,11 @@ public final class MainActivity extends Activity {
 
     private void autoEnableMouseIfAvailable() {
         if (autoMouseSuppressed || mouseBound || virtualDisplayId < 0 || displayService == null
-                || externalDisplay == null) return;
+                || presentation == null) return;
         String descriptor = findExternalMouseDescriptor();
         if (descriptor == null) return;
         try {
-            displayService.setMouseDisplay(descriptor, externalDisplay.getDisplayId());
+            displayService.setMouseDisplay(descriptor, presentation.getDisplay().getDisplayId());
             boundMouseDescriptor = descriptor;
             mouseBound = true;
             if (mousePointerView != null) mousePointerView.setForwarding(true);
@@ -2223,9 +2244,9 @@ public final class MainActivity extends Activity {
 
     private void updateMouseRouteButton() {
         if (mouseRouteButton == null || theme == null) return;
-        boolean available = displayService != null && virtualDisplayId >= 0;
+        boolean available = presentation != null && displayService != null && virtualDisplayId >= 0;
         mouseRouteButton.setEnabled(available);
-        mouseRouteButton.setText(mouseBound ? "鼠标已开 · 点击关闭" : "开启鼠标");
+        mouseRouteButton.setText(available && mouseBound ? "鼠标已开 · 点击关闭" : "开启鼠标");
         if (!available) {
             styleFlatDisabledButton(mouseRouteButton, theme, 9);
         } else if (mouseBound) {
@@ -6050,7 +6071,7 @@ public final class MainActivity extends Activity {
         }
 
         private void forwardMouseEvent(MotionEvent source) {
-            if (displayService == null || virtualDisplayId < 0 || externalDisplay == null) return;
+            if (displayService == null || virtualDisplayId < 0 || presentation == null) return;
             if (transitionFramesRemaining > 0) return;
             if (baseWidth <= 0 || baseHeight <= 0) return;
             final int virtualWidth = portraitMode ? baseHeight : baseWidth;
@@ -7654,10 +7675,14 @@ public final class MainActivity extends Activity {
     private void launchPackageOnOutput(String packageName, String activityName) {
         if (splitOpening) return;
         autoMouseSuppressed = false;
-        if (displayService == null || virtualDisplayId < 0) {
+        if (displayService == null || virtualDisplayId < 0 || presentation == null) {
             pendingLaunchPackage = packageName;
             pendingLaunchActivity = activityName;
             requestShizukuAndStart();
+            return;
+        }
+        if (!isPhysicalOutput(presentation.getDisplay())) {
+            beginExternalDisplayRecovery();
             return;
         }
         boolean needsCaptureBlocked = "com.netease.uuremote".equals(packageName);
@@ -7834,21 +7859,55 @@ public final class MainActivity extends Activity {
         launchPackageOnOutput(packageName, activityName);
     }
 
+    private boolean isPresentationCandidate(Display display) {
+        return display != null && display.isValid() && ExternalDisplayPolicy.isCandidate(
+                display.getDisplayId(), display.getFlags(), virtualDisplayId);
+    }
+
+    private boolean hasPresentationCandidate() {
+        for (Display display : displayManager.getDisplays()) {
+            if (isPresentationCandidate(display)) return true;
+        }
+        return false;
+    }
+
+    private boolean isPhysicalOutput(Display display) {
+        IDisplayService service = displayService;
+        if (service == null || !isPresentationCandidate(display)) return false;
+        try {
+            return service.isPhysicalExternalDisplay(display.getDisplayId());
+        } catch (RemoteException | RuntimeException e) {
+            Log.w(TAG, "Cannot verify physical display " + display.getDisplayId(), e);
+            return false;
+        }
+    }
+
     private Display findExternalDisplay() {
-        if (displayManager == null) return null;
+        if (displayService == null) return null;
         Display best = null;
         for (Display display : displayManager.getDisplays()) {
-            if (display.getDisplayId() == Display.DEFAULT_DISPLAY
-                    || display.getDisplayId() == virtualDisplayId
-                    || (display.getFlags() & Display.FLAG_PRESENTATION) == 0) continue;
+            if (!isPhysicalOutput(display)) continue;
             if (best == null || display.getMode().getPhysicalWidth() * display.getMode().getPhysicalHeight()
                     > best.getMode().getPhysicalWidth() * best.getMode().getPhysicalHeight()) best = display;
         }
         return best;
     }
 
+    private Display monitorForLabel() {
+        if (presentation != null) return presentation.getDisplay();
+        if (displayService != null) return findExternalDisplay();
+        // Product information is a UI hint before Shizuku connects, never output authorization.
+        if (Build.VERSION.SDK_INT >= 31) {
+            for (Display display : displayManager.getDisplays()) {
+                if (isPresentationCandidate(display) && display.getDeviceProductInfo() != null) return display;
+            }
+        }
+        return null;
+    }
+
     private boolean refreshExternalDisplayGeometry() {
-        if (externalDisplay == null) return false;
+        if (presentation == null) return false;
+        Display externalDisplay = presentation.getDisplay();
         Display.Mode mode = externalDisplay.getMode();
         int width = mode.getPhysicalWidth();
         int height = mode.getPhysicalHeight();
@@ -8091,7 +8150,7 @@ public final class MainActivity extends Activity {
 
     private void updateMonitorLabel() {
         if (monitorView == null || theme == null) return;
-        externalDisplay = findExternalDisplay();
+        Display externalDisplay = monitorForLabel();
         if (monitorStatusDot != null) {
             GradientDrawable dot = new GradientDrawable();
             dot.setShape(GradientDrawable.OVAL);
@@ -8105,9 +8164,11 @@ public final class MainActivity extends Activity {
             monitorStatusDot.setBackground(dot);
         }
         if (externalDisplay == null) {
-            monitorView.setText("未检测到外接显示器");
+            boolean pending = displayService == null && hasPresentationCandidate();
+            monitorView.setText(pending ? "外接显示器待确认" : "未检测到外接显示器");
             if (monitorMetaView != null) {
-                monitorMetaView.setText("连接支持视频输出的外接显示器后自动识别");
+                monitorMetaView.setText(pending ? "打开应用时将通过 Shizuku 确认屏幕类型"
+                        : "连接支持视频输出的外接显示器后自动识别");
             }
             return;
         }

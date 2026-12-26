@@ -62,6 +62,15 @@ BoxScreen 测试涉及三个不同层级的 Display ID，会随插拔和会话�
 
 > 提示：`screencap -d` 传入逻辑 ID（如 `18`）会报错 `Display Id is not valid`，必须传 `SurfaceFlinger --display-id` 返回的物理 ID；而外接屏上的快捷条/光标由 `Presentation` 绘制，截虚拟屏看不到快捷条，因此视觉验证统一截**外接物理屏**。
 
+### 外接屏与其他应用的虚拟屏隔离
+
+运行 `./gradlew :app:testReleaseUnitTest --tests '*ExternalDisplayPolicyTest'` 检查屏幕类型与标记组合。真机回归时，分别用 `dumpsys display` 和 `dumpsys window windows` 核对显示类型与 BoxScreen 的 `PRESENTATION` 窗口所在屏幕。虚拟屏也可能带有 `FLAG_PRESENTATION`，还可能与 BoxScreen 同属 shell。
+
+1. 只保留其他应用的虚拟屏时，从 BoxScreen 尝试启动应用。应提示没有可用的实体屏，不出现输出窗口或鼠标绑定。
+2. 接入实体屏启动输出，再创建一个带投屏标记且分辨率更大的虚拟屏。更改或移除虚拟屏时，输出窗口和鼠标应始终留在原实体屏。
+3. 拔掉实体屏后，让其他应用重建虚拟屏。BoxScreen 应撤下输出窗口，解除自己的鼠标绑定，保留自己的应用会话。等自动重试结束再插回实体屏，确认画面与鼠标在新的实体屏 ID 上恢复。
+4. 拔线后主动停止输出，再接入实体屏。此时应保持停止。
+
 ---
 
 ## 4. 用 `MouseTest.java` 注入真实鼠标事件

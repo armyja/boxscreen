@@ -60,7 +60,7 @@ public final class PrivilegedDisplayService extends IDisplayService.Stub {
     private static final String ASSOCIATION_PROFILE = "android.app.role.COMPANION_DEVICE_APP_STREAMING";
     private int associationId = -1;
     private boolean associationCreatedByService;
-    private Surface outputSurface;
+    private volatile Surface outputSurface;
     private String mouseAssociationDescriptor;
     private WindowManager imeWindowManager;
     private int imePolicyDisplayId = -1;
@@ -371,7 +371,7 @@ public final class PrivilegedDisplayService extends IDisplayService.Stub {
     }
 
     @Override
-    public void setDisplaySurface(Surface surface) {
+    public synchronized void setDisplaySurface(Surface surface) {
         if (virtualDisplay == null) {
             throw new IllegalStateException("Virtual display is not running");
         }
@@ -382,6 +382,7 @@ public final class PrivilegedDisplayService extends IDisplayService.Stub {
         Surface previousSurface = outputSurface;
         virtualDisplay.setSurface(surface);
         outputSurface = surface;
+        if (surface == null) clearMouseAssociation();
         if (previousSurface != null && previousSurface != surface) {
             previousSurface.release();
         }
@@ -421,7 +422,8 @@ public final class PrivilegedDisplayService extends IDisplayService.Stub {
 
     @Override
     @SuppressLint("BlockedPrivateApi")
-    public int clearGamepadAssociations() {
+    public synchronized int clearGamepadAssociations() {
+        if (virtualDisplay == null || outputSurface == null) return 0;
         InputManager inputManager = (InputManager) baseContext.getSystemService(Context.INPUT_SERVICE);
         if (inputManager == null) return 0;
         int cleared = 0;
@@ -458,9 +460,29 @@ public final class PrivilegedDisplayService extends IDisplayService.Stub {
         return cleared;
     }
 
+    // Resolve the current display in the shell process. A FLAG_PRESENTATION
+    // virtual display can be owned by shell, just like our own virtual display.
+    private Display physicalOutput(int displayId) throws ReflectiveOperationException {
+        Display target = createShellDisplayManager().getDisplay(displayId);
+        if (target == null || !target.isValid()) return null;
+        int type = (int) Display.class.getMethod("getType").invoke(target);
+        return ExternalDisplayPolicy.allows(target.getDisplayId(), target.getFlags(),
+                getVirtualDisplayId(), type) ? target : null;
+    }
+
+    @Override
+    public boolean isPhysicalExternalDisplay(int displayId) {
+        try {
+            return physicalOutput(displayId) != null;
+        } catch (ReflectiveOperationException | RuntimeException e) {
+            Log.w("BoxScreenService", "Cannot verify output display=" + displayId, e);
+            return false;
+        }
+    }
+
     @Override
     @SuppressLint("BlockedPrivateApi")
-    public boolean setMouseDisplay(String inputDescriptor, int displayId) {
+    public synchronized boolean setMouseDisplay(String inputDescriptor, int displayId) {
         if (inputDescriptor == null || inputDescriptor.isEmpty()) {
             throw new IllegalArgumentException("Mouse descriptor is empty");
         }
@@ -468,16 +490,19 @@ public final class PrivilegedDisplayService extends IDisplayService.Stub {
             InputManager inputManager = (InputManager) baseContext.getSystemService(Context.INPUT_SERVICE);
             if (inputManager == null) throw new IllegalStateException("InputManager is unavailable");
             if (displayId < 0) {
+                if (!inputDescriptor.equals(mouseAssociationDescriptor)) return false;
                 Method remove = InputManager.class.getDeclaredMethod(
                         "removeUniqueIdAssociationByDescriptor", String.class);
                 remove.setAccessible(true);
                 remove.invoke(inputManager, inputDescriptor);
-                if (inputDescriptor.equals(mouseAssociationDescriptor)) mouseAssociationDescriptor = null;
+                mouseAssociationDescriptor = null;
                 return false;
             }
-            DisplayManager manager = createShellDisplayManager();
-            Display target = manager.getDisplay(displayId);
-            if (target == null) throw new IllegalStateException("Target display is unavailable");
+            if (virtualDisplay == null || outputSurface == null) {
+                throw new IllegalStateException("External output is detached");
+            }
+            Display target = physicalOutput(displayId);
+            if (target == null) throw new IllegalStateException("Not a physical external display");
             Method getUniqueId = Display.class.getDeclaredMethod("getUniqueId");
             getUniqueId.setAccessible(true);
             String uniqueId = (String) getUniqueId.invoke(target);
@@ -501,7 +526,7 @@ public final class PrivilegedDisplayService extends IDisplayService.Stub {
     @Override
     @SuppressLint("BlockedPrivateApi")
     public boolean injectInputEvent(MotionEvent event, int displayId) {
-        if (event == null || virtualDisplay == null || virtualDisplay.getDisplay() == null
+        if (event == null || outputSurface == null || virtualDisplay == null || virtualDisplay.getDisplay() == null
                 || displayId != virtualDisplay.getDisplay().getDisplayId()) {
             return false;
         }
