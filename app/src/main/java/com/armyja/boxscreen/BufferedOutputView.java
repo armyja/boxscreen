@@ -15,7 +15,6 @@ import android.opengl.GLES11Ext;
 import android.opengl.GLES20;
 import android.os.Handler;
 import android.os.HandlerThread;
-import android.os.SystemClock;
 import android.util.Log;
 import android.view.Surface;
 import android.view.SurfaceHolder;
@@ -52,18 +51,13 @@ final class BufferedOutputView extends SurfaceView {
         final Bitmap bitmap;
         final int captureWidth;
         final int captureHeight;
-        final float effectiveLuma;
-        final boolean hasLuma;
         private boolean closed;
 
-        BackdropFrame(Image image, Bitmap bitmap, int captureWidth, int captureHeight,
-                float effectiveLuma, boolean hasLuma) {
+        BackdropFrame(Image image, Bitmap bitmap, int captureWidth, int captureHeight) {
             this.image = image;
             this.bitmap = bitmap;
             this.captureWidth = captureWidth;
             this.captureHeight = captureHeight;
-            this.effectiveLuma = effectiveLuma;
-            this.hasLuma = hasLuma;
         }
 
         void close() {
@@ -77,9 +71,6 @@ final class BufferedOutputView extends SurfaceView {
     private static final String TAG = "BoxScreenBuffered";
     private static final int BACKDROP_MAX_IMAGES = 6;
     private static final int BACKDROP_MAX_WIDTH = 1280;
-    private static final int LUMA_WIDTH = 24;
-    private static final int LUMA_HEIGHT = 8;
-    private static final long LUMA_SAMPLE_INTERVAL_MS = 140L;
 
     private final boolean portrait;
     private final HandlerThread renderThread = new HandlerThread("boxscreen-buffered-out");
@@ -100,11 +91,9 @@ final class BufferedOutputView extends SurfaceView {
 
     private volatile int backdropCaptureWidth;
     private volatile int backdropCaptureHeight;
-    private volatile boolean sampleBackdropLuma;
     private ImageReader backdropReader;
     private int backdropDstWidth;
     private int backdropDstHeight;
-    private long lastLumaSampleAt;
     private final AtomicReference<BackdropFrame> pendingBackdropFrame = new AtomicReference<>();
     private final AtomicBoolean backdropDeliveryScheduled = new AtomicBoolean(false);
     private final Runnable deliverBackdropRunnable = new Runnable() {
@@ -154,12 +143,10 @@ final class BufferedOutputView extends SurfaceView {
         this.backdropListener = listener;
     }
 
-    void setBackdropCaptureSize(int captureWidth, int captureHeight, boolean sampleLuma) {
+    void setBackdropCaptureSize(int captureWidth, int captureHeight) {
         int clampedW = Math.max(0, captureWidth);
         int clampedH = Math.max(0, captureHeight);
-        if (clampedW == backdropCaptureWidth && clampedH == backdropCaptureHeight
-                && sampleLuma == sampleBackdropLuma) return;
-        sampleBackdropLuma = sampleLuma;
+        if (clampedW == backdropCaptureWidth && clampedH == backdropCaptureHeight) return;
         backdropCaptureWidth = clampedW;
         backdropCaptureHeight = clampedH;
         if (clampedW <= 0 || clampedH <= 0) {
@@ -168,7 +155,7 @@ final class BufferedOutputView extends SurfaceView {
         }
         Handler handler = renderHandler;
         if (handler != null && !released) {
-            handler.post(() -> syncBackdropCaptureOnRenderThread(true));
+            handler.post(this::syncBackdropCaptureOnRenderThread);
         }
     }
 
@@ -253,14 +240,14 @@ final class BufferedOutputView extends SurfaceView {
                     inputTexture.getTimestamp());
             holder.swapBuffers();
             if (backdropCaptureHeight > 0 && backdropCaptureWidth > 0) {
-                renderBackdropStripLocked(false);
+                renderBackdropStripLocked();
             }
         } catch (RuntimeException e) {
             Log.w(TAG, "frame dropped by the buffered renderer", e);
         }
     }
 
-    private void syncBackdropCaptureOnRenderThread(boolean sizeChanged) {
+    private void syncBackdropCaptureOnRenderThread() {
         if (released) {
             releaseBackdropReaderLocked();
             return;
@@ -272,7 +259,7 @@ final class BufferedOutputView extends SurfaceView {
             return;
         }
         if (hasTexFrame && egl != null && inputTexture != null) {
-            renderBackdropStripLocked(sizeChanged);
+            renderBackdropStripLocked();
         }
     }
 
@@ -291,7 +278,6 @@ final class BufferedOutputView extends SurfaceView {
         if (egl != null) {
             egl.attachBackdropWindow(backdropReader.getSurface());
         }
-        lastLumaSampleAt = 0L;
     }
 
     private void releaseBackdropReaderLocked() {
@@ -308,7 +294,7 @@ final class BufferedOutputView extends SurfaceView {
         backdropDstHeight = 0;
     }
 
-    private void renderBackdropStripLocked(boolean forceLuma) {
+    private void renderBackdropStripLocked() {
         EGL14Holder holder = egl;
         if (holder == null || inputTexture == null || !hasTexFrame) return;
         int captureW = backdropCaptureWidth;
@@ -321,16 +307,6 @@ final class BufferedOutputView extends SurfaceView {
         float frac = Math.max(0.01f, Math.min(1f, captureH / (float) viewportHeight));
         if (!holder.makeBackdropCurrent()) return;
         holder.drawBackdropStrip(inputTexture, backdropDstWidth, backdropDstHeight, frac);
-
-        float luma = 0f;
-        boolean hasLuma = false;
-        long now = SystemClock.uptimeMillis();
-        // The collapsed bar protects its controls in the shader, without GPU readback.
-        if (sampleBackdropLuma && (forceLuma || now - lastLumaSampleAt >= LUMA_SAMPLE_INTERVAL_MS)) {
-            luma = holder.sampleStripLuminance(inputTexture, frac);
-            hasLuma = luma >= 0f;
-            if (hasLuma) lastLumaSampleAt = now;
-        }
 
         holder.swapBackdropBuffers();
         holder.makeCurrent();
@@ -350,15 +326,8 @@ final class BufferedOutputView extends SurfaceView {
                 image.close();
                 return;
             }
-            BackdropFrame stale = pendingBackdropFrame.get();
-            if (!hasLuma && sampleBackdropLuma && stale != null && stale.hasLuma
-                    && stale.captureWidth == captureW && stale.captureHeight == captureH) {
-                luma = stale.effectiveLuma;
-                hasLuma = true;
-            }
-            BackdropFrame frame = new BackdropFrame(
-                    image, bitmap, captureW, captureH, luma, hasLuma);
-            stale = pendingBackdropFrame.getAndSet(frame);
+            BackdropFrame frame = new BackdropFrame(image, bitmap, captureW, captureH);
+            BackdropFrame stale = pendingBackdropFrame.getAndSet(frame);
             if (stale != null) stale.close();
             if (!backdropDeliveryScheduled.getAndSet(true)) {
                 post(deliverBackdropRunnable);
@@ -435,9 +404,6 @@ final class BufferedOutputView extends SurfaceView {
         private final FloatBuffer stripQuad;
         private float cachedStripFrac = -1f;
         private final float[] matrix = new float[16];
-        private int lumaFbo;
-        private int lumaTex;
-        private ByteBuffer lumaBytes;
 
         EGL14Holder() {
             display = EGL14.eglGetDisplay(EGL14.EGL_DEFAULT_DISPLAY);
@@ -561,83 +527,6 @@ final class BufferedOutputView extends SurfaceView {
             drawQuad(texture, width, height, stripQuad, false);
         }
 
-        float sampleStripLuminance(SurfaceTexture texture, float frac) {
-            if (!ensureLumaTarget()) return -1f;
-            updateStripQuad(frac);
-            GLES20.glBindFramebuffer(GLES20.GL_FRAMEBUFFER, lumaFbo);
-            drawQuad(texture, LUMA_WIDTH, LUMA_HEIGHT, stripQuad, false);
-            lumaBytes.clear();
-            GLES20.glReadPixels(0, 0, LUMA_WIDTH, LUMA_HEIGHT,
-                    GLES20.GL_RGBA, GLES20.GL_UNSIGNED_BYTE, lumaBytes);
-            GLES20.glBindFramebuffer(GLES20.GL_FRAMEBUFFER, 0);
-
-            float leftLimit = LUMA_WIDTH * 0.38f;
-            double totalSum = 0d;
-            double leftSum = 0d;
-            int totalCount = 0;
-            int leftCount = 0;
-            for (int y = 0; y < LUMA_HEIGHT; y++) {
-                for (int x = 0; x < LUMA_WIDTH; x++) {
-                    int idx = (y * LUMA_WIDTH + x) * 4;
-                    int r = lumaBytes.get(idx) & 0xff;
-                    int g = lumaBytes.get(idx + 1) & 0xff;
-                    int b = lumaBytes.get(idx + 2) & 0xff;
-                    double luma = (0.2126 * r + 0.7152 * g + 0.0722 * b) / 255.0;
-                    totalSum += luma;
-                    totalCount++;
-                    if (x < leftLimit) {
-                        leftSum += luma;
-                        leftCount++;
-                    }
-                }
-            }
-            if (totalCount == 0) return -1f;
-            float avgLuma = (float) (totalSum / totalCount);
-            float leftLuma = leftCount > 0 ? (float) (leftSum / leftCount) : avgLuma;
-            return avgLuma * 0.55f + leftLuma * 0.45f;
-        }
-
-        private boolean ensureLumaTarget() {
-            if (lumaFbo != 0) return true;
-            int[] tex = new int[1];
-            GLES20.glGenTextures(1, tex, 0);
-            lumaTex = tex[0];
-            GLES20.glBindTexture(GLES20.GL_TEXTURE_2D, lumaTex);
-            GLES20.glTexParameteri(GLES20.GL_TEXTURE_2D, GLES20.GL_TEXTURE_MIN_FILTER, GLES20.GL_LINEAR);
-            GLES20.glTexParameteri(GLES20.GL_TEXTURE_2D, GLES20.GL_TEXTURE_MAG_FILTER, GLES20.GL_LINEAR);
-            GLES20.glTexParameteri(GLES20.GL_TEXTURE_2D, GLES20.GL_TEXTURE_WRAP_S, GLES20.GL_CLAMP_TO_EDGE);
-            GLES20.glTexParameteri(GLES20.GL_TEXTURE_2D, GLES20.GL_TEXTURE_WRAP_T, GLES20.GL_CLAMP_TO_EDGE);
-            GLES20.glTexImage2D(GLES20.GL_TEXTURE_2D, 0, GLES20.GL_RGBA, LUMA_WIDTH, LUMA_HEIGHT,
-                    0, GLES20.GL_RGBA, GLES20.GL_UNSIGNED_BYTE, null);
-            int[] fbo = new int[1];
-            GLES20.glGenFramebuffers(1, fbo, 0);
-            lumaFbo = fbo[0];
-            GLES20.glBindFramebuffer(GLES20.GL_FRAMEBUFFER, lumaFbo);
-            GLES20.glFramebufferTexture2D(GLES20.GL_FRAMEBUFFER, GLES20.GL_COLOR_ATTACHMENT0,
-                    GLES20.GL_TEXTURE_2D, lumaTex, 0);
-            int status = GLES20.glCheckFramebufferStatus(GLES20.GL_FRAMEBUFFER);
-            GLES20.glBindFramebuffer(GLES20.GL_FRAMEBUFFER, 0);
-            if (status != GLES20.GL_FRAMEBUFFER_COMPLETE) {
-                releaseLumaTarget();
-                return false;
-            }
-            lumaBytes = ByteBuffer.allocateDirect(LUMA_WIDTH * LUMA_HEIGHT * 4)
-                    .order(ByteOrder.nativeOrder());
-            return true;
-        }
-
-        private void releaseLumaTarget() {
-            if (lumaFbo != 0) {
-                GLES20.glDeleteFramebuffers(1, new int[]{lumaFbo}, 0);
-                lumaFbo = 0;
-            }
-            if (lumaTex != 0) {
-                GLES20.glDeleteTextures(1, new int[]{lumaTex}, 0);
-                lumaTex = 0;
-            }
-            lumaBytes = null;
-        }
-
         private void updateStripQuad(float frac) {
             if (Math.abs(frac - cachedStripFrac) < 0.0005f) return;
             cachedStripFrac = frac;
@@ -675,7 +564,6 @@ final class BufferedOutputView extends SurfaceView {
 
         void release() {
             detachBackdropWindow();
-            releaseLumaTarget();
             if (program != 0) {
                 GLES20.glDeleteProgram(program);
                 program = 0;

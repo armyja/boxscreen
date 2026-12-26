@@ -115,34 +115,22 @@ final class LiquidGlassEngine {
                     | Math.round(ab * inv + bb * t);
         }
 
+        // One uniform tint for the external sheet. A wider blur softens fast video
+        // and scrolling text behind the controls without localized light/dark bands.
         private static final LiquidGlassParams EXTERNAL_PANEL_LIGHT = new LiquidGlassParams(
-                6.5f, 0.88f, 0.65f, 0.0f, 0.24f,
+                24f, 0.88f, 0.65f, 0.0f, 0.66f,
                 0x18000000,
                 0xcbf7fbff, 0xbeeaf1fa, 0xb8ffffff,
                 true, true, true);
 
         private static final LiquidGlassParams EXTERNAL_PANEL_DARK = new LiquidGlassParams(
-                6.5f, 0.88f, 0.65f, 1.0f, 0.58f,
+                24f, 0.88f, 0.65f, 1.0f, 0.70f,
                 0x32000000,
                 0xc8121822, 0xd40c1118, 0x55ffffff,
                 true, true, true);
 
         static LiquidGlassParams externalPanel(boolean dark) {
             return dark ? EXTERNAL_PANEL_DARK : EXTERNAL_PANEL_LIGHT;
-        }
-
-        static LiquidGlassParams externalPanel(float darkFactor) {
-            if (darkFactor <= 0.001f) return EXTERNAL_PANEL_LIGHT;
-            if (darkFactor >= 0.999f) return EXTERNAL_PANEL_DARK;
-            float t = Math.max(0f, Math.min(1f, darkFactor));
-            return new LiquidGlassParams(
-                    6.5f, 0.88f, 0.65f, t,
-                    0.24f + (0.58f - 0.24f) * t,
-                    lerpColor(0x18000000, 0x32000000, t),
-                    lerpColor(0xcbf7fbff, 0xc8121822, t),
-                    lerpColor(0xbeeaf1fa, 0xd40c1118, t),
-                    lerpColor(0xb8ffffff, 0x55ffffff, t),
-                    true, true, true);
         }
 
         static LiquidGlassParams floatingCard(boolean dark, boolean modal) {
@@ -371,16 +359,9 @@ final class LiquidGlassEngine {
         private final Path clipPath = new Path();
         private final RectF localRect = new RectF();
         private final RectF fallbackRect = new RectF();
-        private float barHeight;
-        private boolean barDark;
 
         CanvasGlassNode(String nodeName) {
             this.nodeName = nodeName;
-        }
-
-        void setStatusBar(float height, boolean dark) {
-            barHeight = height;
-            barDark = dark;
         }
 
         void draw(
@@ -415,7 +396,7 @@ final class LiquidGlassEngine {
                 drewOptical = Api33.drawCanvasBackdropNode(
                         api33State, canvas, backdrop, backdropBounds,
                         left, top, right, bottom, radii8, shaderRadii4, params, densityScale,
-                        pointerX - left, pointerY - top, hasPointer, barHeight, barDark);
+                        pointerX - left, pointerY - top, hasPointer);
             }
 
             if (!drewOptical) {
@@ -428,11 +409,6 @@ final class LiquidGlassEngine {
                 clipPath.addRoundRect(fallbackRect, radii8, Path.Direction.CW);
                 canvas.drawPath(clipPath, fallbackPaint);
                 fallbackPaint.setShader(null);
-                if (barHeight > 0f && (barDark ? 1f : 0f) != params.darkMode) {
-                    // The panel can adapt independently when the backdrop disappears.
-                    fallbackPaint.setColor(LiquidGlassParams.externalPanel(barDark).fallbackTopColor);
-                    canvas.drawRect(left, top, right, top + barHeight, fallbackPaint);
-                }
                 drawSpecularOverlay(canvas, left, top, right, bottom, radii8, shaderRadii4,
                         params.fallbackRimColor, Math.max(1f, 1.15f * densityScale),
                         params.outerBorderColor, Math.max(1f, 0.7f * densityScale));
@@ -876,7 +852,7 @@ final class LiquidGlassEngine {
                 + "uniform float faceMagnify;\n"
                 + "uniform float darkMode;\n"
                 + "uniform float tintAlpha;\n"
-                + "uniform float2 statusBar;\n"
+                + "uniform float uniformTint;\n"
                 + "uniform float2 pointerLocal;\n"
                 + "uniform float hasPointer;\n"
                 + "float radiusAt(float2 coord, float4 radii) {\n"
@@ -905,20 +881,6 @@ final class LiquidGlassEngine {
                 + "    if (k < 0.0) return I;\n"
                 + "    return eta * I - (eta * NdotI + sqrt(k)) * N;\n"
                 + "}\n"
-                // The bar has a single frosted finish across its full width. Never paint
-                // a gradient under a control, or let pointer lighting change the flat face.
-                + "half3 barTint(half3 c) {\n"
-                + "    half mode = half(statusBar.y);\n"
-                + "    half3 tint = mix(half3(0.97, 0.985, 1.0), half3(0.07, 0.10, 0.15), mode);\n"
-                + "    return mix(c, tint, mix(half(0.66), half(0.70), mode));\n"
-                + "}\n"
-                + "half3 panelTint(half3 c, float luma) {\n"
-                + "    half3 tint = mix(half3(0.97, 0.985, 1.0), half3(0.07, 0.10, 0.15), half(darkMode));\n"
-                + "    float lightTint = mix(tintAlpha, min(tintAlpha + 0.44, 0.72), 1.0 - smoothstep(0.08, 0.55, luma));\n"
-                + "    float darkTint = mix(min(tintAlpha, 0.30), max(tintAlpha, 0.60), smoothstep(0.38, 0.86, luma));\n"
-                + "    float amount = mix(lightTint, darkTint, clamp(darkMode, 0.0, 1.0));\n"
-                + "    return mix(c, tint, half(amount));\n"
-                + "}\n"
                 + "half4 main(float2 coord) {\n"
                 + "    float2 halfSize = max(size * 0.5, float2(1.0));\n"
                 + "    float2 centeredCoord = (coord + offset) - halfSize;\n"
@@ -931,8 +893,12 @@ final class LiquidGlassEngine {
                 + "        half3 c = content.eval(clamp(coord, float2(0.5), maxUV)).rgb;\n"
                 + "        half luma = dot(c, half3(0.2126, 0.7152, 0.0722));\n"
                 + "        c = mix(half3(luma), c, half(1.12));\n"
-                + "        if (coord.y < statusBar.x) return half4(barTint(c), 1.0);\n"
-                + "        c = panelTint(c, float(luma));\n"
+                + "        half3 tint = mix(half3(0.97, 0.985, 1.0), half3(0.07, 0.10, 0.15), half(darkMode));\n"
+                + "        if (uniformTint > 0.5) return half4(mix(c, tint, half(tintAlpha)), 1.0);\n"
+                + "        float lightTint = mix(tintAlpha, min(tintAlpha + 0.44, 0.72), smoothstep(0.55, 0.08, float(luma)));\n"
+                + "        float darkTint = mix(min(tintAlpha, 0.30), max(tintAlpha, 0.60), smoothstep(0.38, 0.86, float(luma)));\n"
+                + "        float localTint = mix(lightTint, darkTint, clamp(darkMode, 0.0, 1.0));\n"
+                + "        c = mix(c, tint, half(localTint));\n"
                 + "        float2 baseLight = float2(-0.47, -0.88);\n"
                 + "        float2 light = (hasPointer > 0.5)\n"
                 + "            ? safeNormalize(baseLight + clamp((pointerLocal - halfSize) / max(halfSize, float2(1.0)), float2(-1.0), float2(1.0)) * 0.14, baseLight)\n"
@@ -969,7 +935,11 @@ final class LiquidGlassEngine {
                 + "    }\n"
                 + "    half luma = dot(c, half3(0.2126, 0.7152, 0.0722));\n"
                 + "    c = mix(half3(luma), c, half(1.12));\n"
-                + "    c = coord.y < statusBar.x ? barTint(c) : panelTint(c, float(luma));\n"
+                + "    half3 tint = mix(half3(0.97, 0.985, 1.0), half3(0.07, 0.10, 0.15), half(darkMode));\n"
+                + "    float lightTint = mix(tintAlpha, min(tintAlpha + 0.44, 0.72), smoothstep(0.55, 0.08, float(luma)));\n"
+                + "    float darkTint = mix(min(tintAlpha, 0.30), max(tintAlpha, 0.60), smoothstep(0.38, 0.86, float(luma)));\n"
+                + "    float localTint = mix(lightTint, darkTint, clamp(darkMode, 0.0, 1.0));\n"
+                + "    c = mix(c, tint, half(uniformTint > 0.5 ? tintAlpha : localTint));\n"
                 + "    float fresnel = 0.04 + 0.96 * pow(1.0 - normal.z, 5.0);\n"
                 + "    half3 env = content.eval(clamp(coord + n2 * 34.0 * scale, float2(0.5), maxUV)).rgb;\n"
                 + "    c = mix(c, env, half(fresnel * 0.14));\n"
@@ -985,7 +955,7 @@ final class LiquidGlassEngine {
                 + "    c += mix(half3(1.0), env, half(0.18)) * half(spec);\n"
                 + "    float caustic = exp(-pow((sd + 3.0 * scale) / (1.65 * scale), 2.0));\n"
                 + "    c += half3(caustic * opposite * 0.045);\n"
-                + "    if (coord.y < statusBar.x) return half4(clamp(c, half3(0.0), half3(1.0)), 1.0);\n"
+                + "    if (uniformTint > 0.5) return half4(clamp(c, half3(0.0), half3(1.0)), 1.0);\n"
                 + "    float2 face = centeredCoord / halfSize;\n"
                 + "    float broadRefl = exp(-pow((face.x * 0.55 - face.y * 0.8 - light.x * 0.4) * 1.6, 2.0));\n"
                 + "    half3 ambient = content.eval(clamp(float2(viewSize.x * 0.25, viewSize.y * 0.25), float2(0.5), maxUV)).rgb;\n"
@@ -1307,8 +1277,7 @@ final class LiquidGlassEngine {
                 float densityScale,
                 float pointerLocalX,
                 float pointerLocalY,
-                boolean hasPointer,
-                float barHeight, boolean barDark) {
+                boolean hasPointer) {
             RuntimeShader lens = ensureLensShader(s);
             float padUnit = Math.max(4f, Math.min(Math.min(w, h) * 0.45f, 19.0f * densityScale));
             float padTop = params.dockTop ? padUnit : 0f;
@@ -1328,7 +1297,9 @@ final class LiquidGlassEngine {
             lens.setFloatUniform("faceMagnify", (params.dockLeft && params.dockRight) ? 0.0f : 1.0f);
             lens.setFloatUniform("darkMode", params.darkMode);
             lens.setFloatUniform("tintAlpha", params.tintAlpha);
-            lens.setFloatUniform("statusBar", barHeight, barDark ? 1f : 0f);
+            boolean external = params == LiquidGlassParams.EXTERNAL_PANEL_LIGHT
+                    || params == LiquidGlassParams.EXTERNAL_PANEL_DARK;
+            lens.setFloatUniform("uniformTint", external ? 1f : 0f);
             lens.setFloatUniform("pointerLocal", pointerLocalX, pointerLocalY);
             lens.setFloatUniform("hasPointer", hasPointer ? 1.0f : 0.0f);
 
@@ -1363,8 +1334,7 @@ final class LiquidGlassEngine {
                 float densityScale,
                 float pointerLocalX,
                 float pointerLocalY,
-                boolean hasPointer,
-                float barHeight, boolean barDark) {
+                boolean hasPointer) {
             if (!(stateObj instanceof GlassNodeState s)) return false;
             int w = Math.max(1, Math.round(right - left));
             int h = Math.max(1, Math.round(bottom - top));
@@ -1378,7 +1348,7 @@ final class LiquidGlassEngine {
                     s.node.endRecording();
                 }
                 applyLensEffect(s, w, h, shaderRadii4, params, densityScale,
-                        pointerLocalX, pointerLocalY, hasPointer, barHeight, barDark);
+                        pointerLocalX, pointerLocalY, hasPointer);
                 s.rect.set(left, top, right, bottom);
                 s.clipPath.reset();
                 s.clipPath.addRoundRect(s.rect, radii8, Path.Direction.CW);
@@ -1416,7 +1386,7 @@ final class LiquidGlassEngine {
                     s.node.endRecording();
                 }
                 applyLensEffect(s, w, h, uniformShaderRadii(0f), params, densityScale,
-                        w * 0.25f, h * 0.2f, false, 0f, false);
+                        w * 0.25f, h * 0.2f, false);
                 canvas.drawRenderNode(s.node);
                 return true;
             } catch (RuntimeException e) {
