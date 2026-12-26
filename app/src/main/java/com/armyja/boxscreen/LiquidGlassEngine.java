@@ -66,9 +66,8 @@ final class LiquidGlassEngine {
         final int fallbackTopColor;
         final int fallbackBottomColor;
         final int fallbackRimColor;
-        final boolean dockTop;
-        final boolean dockLeft;
-        final boolean dockRight;
+        final boolean docked;
+        final boolean clearGlass;
 
         LiquidGlassParams(
                 float blurDp,
@@ -80,9 +79,8 @@ final class LiquidGlassEngine {
                 int fallbackTopColor,
                 int fallbackBottomColor,
                 int fallbackRimColor,
-                boolean dockTop,
-                boolean dockLeft,
-                boolean dockRight) {
+                boolean docked,
+                ThemeStyle style) {
             this.blurDp = blurDp;
             this.refraction = refraction;
             this.dispersion = dispersion;
@@ -92,9 +90,8 @@ final class LiquidGlassEngine {
             this.fallbackTopColor = fallbackTopColor;
             this.fallbackBottomColor = fallbackBottomColor;
             this.fallbackRimColor = fallbackRimColor;
-            this.dockTop = dockTop;
-            this.dockLeft = dockLeft;
-            this.dockRight = dockRight;
+            this.docked = docked;
+            this.clearGlass = style == ThemeStyle.CLEAR;
         }
 
         static int lerpColor(int a, int b, float t) {
@@ -115,25 +112,62 @@ final class LiquidGlassEngine {
                     | Math.round(ab * inv + bb * t);
         }
 
+        private static final LiquidGlassParams EXTERNAL_PANEL_LIGHT = new LiquidGlassParams(
+                6.5f, 0.88f, 0.65f, 0.0f, 0.24f,
+                0x18000000,
+                0xcbf7fbff, 0xbeeaf1fa, 0xb8ffffff,
+                true, ThemeStyle.FROSTED);
+
+        private static final LiquidGlassParams EXTERNAL_PANEL_DARK = new LiquidGlassParams(
+                6.5f, 0.88f, 0.65f, 1.0f, 0.58f,
+                0x32000000,
+                0xc8121822, 0xd40c1118, 0x55ffffff,
+                true, ThemeStyle.FROSTED);
+
+        static LiquidGlassParams externalPanel(float darkFactor, boolean clearGlass) {
+            if (clearGlass) return clearPanel(darkFactor >= 0.5f);
+            if (darkFactor <= 0.001f) return EXTERNAL_PANEL_LIGHT;
+            if (darkFactor >= 0.999f) return EXTERNAL_PANEL_DARK;
+            float t = Math.max(0f, Math.min(1f, darkFactor));
+            return new LiquidGlassParams(
+                    6.5f, 0.88f, 0.65f, t,
+                    0.24f + (0.58f - 0.24f) * t,
+                    lerpColor(0x18000000, 0x32000000, t),
+                    lerpColor(0xcbf7fbff, 0xc8121822, t),
+                    lerpColor(0xbeeaf1fa, 0xd40c1118, t),
+                    lerpColor(0xb8ffffff, 0x55ffffff, t),
+                    true, ThemeStyle.FROSTED);
+        }
+
         // The sheet owns the only backdrop. tintAlpha is the minimum tint on a
         // favorable background. The non-optical fallback has a uniform, safer tint.
-        private static final LiquidGlassParams EXTERNAL_PANEL_LIGHT = new LiquidGlassParams(
+        private static final LiquidGlassParams CLEAR_PANEL_LIGHT = new LiquidGlassParams(
                 4.5f, 1.06f, 0.70f, 0.0f, 0.06f,
                 0x18000000,
                 0xc6f2f7fd, 0xc6f2f7fd, 0xb8ffffff,
-                true, true, true);
+                true, ThemeStyle.CLEAR);
 
-        private static final LiquidGlassParams EXTERNAL_PANEL_DARK = new LiquidGlassParams(
+        private static final LiquidGlassParams CLEAR_PANEL_DARK = new LiquidGlassParams(
                 4.5f, 1.06f, 0.70f, 1.0f, 0.09f,
                 0x32000000,
                 0xd010151d, 0xd010151d, 0x55ffffff,
-                true, true, true);
+                true, ThemeStyle.CLEAR);
 
-        static LiquidGlassParams externalPanel(boolean dark) {
-            return dark ? EXTERNAL_PANEL_DARK : EXTERNAL_PANEL_LIGHT;
+        static LiquidGlassParams clearPanel(boolean dark) {
+            return dark ? CLEAR_PANEL_DARK : CLEAR_PANEL_LIGHT;
         }
 
-        static LiquidGlassParams floatingCard(boolean dark, boolean modal) {
+        private static final LiquidGlassParams CLEAR_CARD_LIGHT = new LiquidGlassParams(
+                4.5f, 0.92f, 0.60f, 0.0f, 0.06f,
+                0x1c000000, 0xc6f2f7fd, 0xc6f2f7fd, 0xb8ffffff,
+                false, ThemeStyle.CLEAR);
+        private static final LiquidGlassParams CLEAR_CARD_DARK = new LiquidGlassParams(
+                4.5f, 0.92f, 0.60f, 1.0f, 0.09f,
+                0x2cffffff, 0xd010151d, 0xd010151d, 0x55ffffff,
+                false, ThemeStyle.CLEAR);
+
+        static LiquidGlassParams floatingCard(boolean dark, boolean modal, boolean clearGlass) {
+            if (clearGlass) return dark ? CLEAR_CARD_DARK : CLEAR_CARD_LIGHT;
             if (dark) {
                 return new LiquidGlassParams(
                         modal ? 12.0f : 9.0f,
@@ -143,7 +177,7 @@ final class LiquidGlassEngine {
                         modal ? 0.62f : 0.48f,
                         0x3c000000,
                         0xdd181e28, 0xe411161e, 0x58ffffff,
-                        false, false, false);
+                        false, ThemeStyle.FROSTED);
             }
             return new LiquidGlassParams(
                     modal ? 12.0f : 9.0f,
@@ -153,7 +187,7 @@ final class LiquidGlassEngine {
                     modal ? 0.48f : 0.36f,
                     0x1e000000,
                     0xe4ffffff, 0xd8f2f6fc, 0xc4ffffff,
-                    false, false, false);
+                    false, ThemeStyle.FROSTED);
         }
 
         static LiquidGlassParams phoneTopBar(boolean dark) {
@@ -162,14 +196,78 @@ final class LiquidGlassEngine {
                         7.5f, 0.85f, 0.60f, 1.0f, 0.44f,
                         0x30000000,
                         0xd4111620, 0xda0c1018, 0x48ffffff,
-                        true, true, true);
+                        true, ThemeStyle.FROSTED);
             }
             return new LiquidGlassParams(
                     7.5f, 0.85f, 0.60f, 0.0f, 0.26f,
                     0x16000000,
                     0xdcffffff, 0xcef2f6fc, 0xa8ffffff,
-                    true, true, true);
+                    true, ThemeStyle.FROSTED);
         }
+    }
+
+    /** A single continuous backdrop for clear cards, including the split picker. */
+    static final class ClearBackdropDrawable extends Drawable {
+        private final boolean dark;
+        private final Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG | Paint.DITHER_FLAG);
+        private final Path swell = new Path();
+        private final Path crest = new Path();
+        private Shader sky, water, shore;
+
+        ClearBackdropDrawable(boolean dark) {
+            this.dark = dark;
+        }
+
+        @Override protected void onBoundsChange(Rect b) {
+            float w = b.width(), h = b.height();
+            if (w <= 0 || h <= 0) return;
+            sky = new LinearGradient(0, 0, w, h * 0.55f,
+                    dark ? 0xff112345 : 0xffb7d8fc, dark ? 0xff134654 : 0xffddfaf3, Shader.TileMode.CLAMP);
+            water = new LinearGradient(w, 0, 0, h,
+                    dark ? 0xff10606a : 0xff88dfe4, dark ? 0xff182448 : 0xffd6e3ff, Shader.TileMode.CLAMP);
+            shore = new LinearGradient(0, h * 0.43f, w, h,
+                    dark ? 0xff113457 : 0xffa8d2fa, dark ? 0xff292446 : 0xffdad6ff, Shader.TileMode.CLAMP);
+            swell.rewind();
+            swell.moveTo(-1, h * 0.62f);
+            swell.cubicTo(w * 0.24f, h * 0.20f, w * 0.65f, h * 0.52f, w + 1, h * 0.13f);
+            crest.rewind();
+            crest.moveTo(-1, h * 0.81f);
+            crest.cubicTo(w * 0.40f, h * 0.40f, w * 0.69f, h * 0.78f, w + 1, h * 0.45f);
+            for (Path path : new Path[]{swell, crest}) {
+                path.lineTo(w + 1, h + 1);
+                path.lineTo(-1, h + 1);
+                path.close();
+            }
+        }
+
+        private void drawWave(Canvas canvas, Path path, Shader fill) {
+            paint.setStyle(Paint.Style.FILL);
+            paint.setShader(fill);
+            canvas.drawPath(path, paint);
+            paint.setShader(null);
+            paint.setStyle(Paint.Style.STROKE);
+            paint.setStrokeWidth(Math.max(1f, getBounds().width() * 0.0012f));
+            paint.setColor((paint.getAlpha() << 24) | (dark ? 0x397088 : 0xebffff));
+            canvas.drawPath(path, paint);
+        }
+
+        @Override public void draw(Canvas canvas) {
+            Rect b = getBounds();
+            if (b.isEmpty()) return;
+            canvas.save();
+            canvas.clipRect(b);
+            canvas.translate(b.left, b.top);
+            paint.setShader(sky);
+            paint.setStyle(Paint.Style.FILL);
+            canvas.drawRect(0, 0, b.width(), b.height(), paint);
+            drawWave(canvas, swell, water);
+            drawWave(canvas, crest, shore);
+            canvas.restore();
+        }
+
+        @Override public void setAlpha(int alpha) { paint.setAlpha(alpha); invalidateSelf(); }
+        @Override public void setColorFilter(ColorFilter filter) { paint.setColorFilter(filter); invalidateSelf(); }
+        @Override public int getOpacity() { return PixelFormat.TRANSLUCENT; }
     }
 
     /** Multi-bloom gallery backdrop (Lens pastel cyan/blue/peach in Light; deep sapphire/teal/twilight in Dark). */
@@ -609,6 +707,7 @@ final class LiquidGlassEngine {
         private View attachedSource;
         private ViewTreeObserver attachedVto;
         private boolean glassEnabled;
+        private boolean clearGlass;
         private boolean darkMode;
         private boolean recording;
         private Object api33State;
@@ -630,7 +729,9 @@ final class LiquidGlassEngine {
             syncListeners();
         }
 
-        void setGlassStyle(boolean enabled, boolean dark) {
+        void setGlassStyle(ThemeStyle style, boolean dark) {
+            boolean enabled = style != ThemeStyle.SMARTISAN;
+            this.clearGlass = style == ThemeStyle.CLEAR;
             this.glassEnabled = enabled;
             this.darkMode = dark;
             setVisibility(enabled ? VISIBLE : GONE);
@@ -693,7 +794,8 @@ final class LiquidGlassEngine {
             if (w <= 0 || h <= 0) return;
 
             float density = getResources().getDisplayMetrics().density;
-            LiquidGlassParams params = LiquidGlassParams.phoneTopBar(darkMode);
+            LiquidGlassParams params = clearGlass ? LiquidGlassParams.clearPanel(darkMode)
+                    : LiquidGlassParams.phoneTopBar(darkMode);
             canvas.save();
             canvas.clipRect(0f, 0f, w, h);
             boolean drewOptical = false;
@@ -729,6 +831,7 @@ final class LiquidGlassEngine {
      */
     static final class LiquidGlassCardLayout extends LinearLayout {
         private boolean glassEnabled;
+        private boolean clearGlass;
         private boolean darkMode;
         private float cornerRadiusDp = 15f;
         private Object specularState;
@@ -752,7 +855,9 @@ final class LiquidGlassEngine {
             super(context);
         }
 
-        void configureGlass(boolean enabled, boolean dark, float radiusDp) {
+        void configureGlass(ThemeStyle style, boolean dark, float radiusDp) {
+            boolean enabled = style != ThemeStyle.SMARTISAN;
+            this.clearGlass = style == ThemeStyle.CLEAR;
             this.glassEnabled = enabled;
             this.darkMode = dark;
             this.cornerRadiusDp = radiusDp;
@@ -762,7 +867,7 @@ final class LiquidGlassEngine {
                 setBackground(null);
                 setClipToOutline(false);
                 setOutlineProvider(cardOutlineProvider);
-                setElevation(3.5f * density);
+                setElevation((clearGlass ? 1f : 3.5f) * density);
                 if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
                     setOutlineAmbientShadowColor(dark ? 0x52000000 : 0x1a0a182c);
                     setOutlineSpotShadowColor(dark ? 0x62000000 : 0x200a182c);
@@ -788,6 +893,19 @@ final class LiquidGlassEngine {
             cardRect.set(0f, 0f, w, h);
             outlinePath.reset();
             outlinePath.addRoundRect(cardRect, rx, rx, Path.Direction.CW);
+            if (clearGlass) {
+                // Let the page artwork run uninterrupted beneath the controls.
+                fillPaint.setShader(null);
+                fillPaint.setStyle(Paint.Style.FILL);
+                fillPaint.setColor(darkMode ? 0x3004111e : 0x48ffffff);
+                canvas.drawPath(outlinePath, fillPaint);
+                borderPaint.setShader(null);
+                borderPaint.setStyle(Paint.Style.STROKE);
+                borderPaint.setStrokeWidth(Math.max(1f, 0.65f * density));
+                borderPaint.setColor(darkMode ? 0x38ffffff : 0xb8ffffff);
+                canvas.drawPath(outlinePath, borderPaint);
+                return;
+            }
 
             fillPaint.setStyle(Paint.Style.FILL);
             fillPaint.setColor(0xffffffff);
@@ -856,7 +974,7 @@ final class LiquidGlassEngine {
                 + "uniform float faceMagnify;\n"
                 + "uniform float darkMode;\n"
                 + "uniform float tintAlpha;\n"
-                + "uniform float externalSheet;\n"
+                + "uniform float clearGlass;\n"
                 + "uniform float2 pointerLocal;\n"
                 + "uniform float hasPointer;\n"
                 + "float radiusAt(float2 coord, float4 radii) {\n"
@@ -908,7 +1026,7 @@ final class LiquidGlassEngine {
                 + "        half luma = dot(c, half3(0.2126, 0.7152, 0.0722));\n"
                 + "        c = mix(half3(luma), c, half(1.12));\n"
                 + "        half3 tint = mix(half3(0.97, 0.985, 1.0), half3(0.07, 0.10, 0.15), half(darkMode));\n"
-                + "        if (externalSheet > 0.5) return half4(sheetColor(c, tint, luma), 1.0);\n"
+                + "        if (clearGlass > 0.5) return half4(sheetColor(c, tint, luma), 1.0);\n"
                 + "        float lightTint = mix(tintAlpha, min(tintAlpha + 0.44, 0.72), smoothstep(0.55, 0.08, float(luma)));\n"
                 + "        float darkTint = mix(min(tintAlpha, 0.30), max(tintAlpha, 0.60), smoothstep(0.38, 0.86, float(luma)));\n"
                 + "        float localTint = mix(lightTint, darkTint, clamp(darkMode, 0.0, 1.0));\n"
@@ -953,7 +1071,7 @@ final class LiquidGlassEngine {
                 + "    float lightTint = mix(tintAlpha, min(tintAlpha + 0.44, 0.72), smoothstep(0.55, 0.08, float(luma)));\n"
                 + "    float darkTint = mix(min(tintAlpha, 0.30), max(tintAlpha, 0.60), smoothstep(0.38, 0.86, float(luma)));\n"
                 + "    float localTint = mix(lightTint, darkTint, clamp(darkMode, 0.0, 1.0));\n"
-                + "    c = externalSheet > 0.5 ? sheetColor(c, tint, luma) : mix(c, tint, half(localTint));\n"
+                + "    c = clearGlass > 0.5 ? sheetColor(c, tint, luma) : mix(c, tint, half(localTint));\n"
                 + "    float fresnel = 0.04 + 0.96 * pow(1.0 - normal.z, 5.0);\n"
                 + "    half3 env = content.eval(clamp(coord + n2 * 34.0 * scale, float2(0.5), maxUV)).rgb;\n"
                 + "    c = mix(c, env, half(fresnel * 0.14));\n"
@@ -969,7 +1087,7 @@ final class LiquidGlassEngine {
                 + "    c += mix(half3(1.0), env, half(0.18)) * half(spec);\n"
                 + "    float caustic = exp(-pow((sd + 3.0 * scale) / (1.65 * scale), 2.0));\n"
                 + "    c += half3(caustic * opposite * 0.045);\n"
-                + "    if (externalSheet > 0.5) {\n"
+                + "    if (clearGlass > 0.5) {\n"
                 + "        float glint = hasPointer * exp(-length(coord - pointerLocal) / (90.0 * scale));\n"
                 + "        c += half3(outline * (0.08 + 0.30 * glint) + 0.09 * glint * pow(edge, 4.0));\n"
                 + "        return half4(clamp(c, half3(0.0), half3(1.0)), 1.0);\n"
@@ -1298,12 +1416,10 @@ final class LiquidGlassEngine {
                 boolean hasPointer) {
             RuntimeShader lens = ensureLensShader(s);
             float padUnit = Math.max(4f, Math.min(Math.min(w, h) * 0.45f, 19.0f * densityScale));
-            float padTop = params.dockTop ? padUnit : 0f;
-            float padLeft = params.dockLeft ? padUnit : 0f;
-            float padRight = params.dockRight ? padUnit : 0f;
-
-            lens.setFloatUniform("size", w + padLeft + padRight, h + padTop);
-            lens.setFloatUniform("offset", padLeft, padTop);
+            // Full-width panels meet the top and both sides of the display.
+            float pad = params.docked ? padUnit : 0f;
+            lens.setFloatUniform("size", w + 2f * pad, h + pad);
+            lens.setFloatUniform("offset", pad, pad);
             lens.setFloatUniform("viewSize", (float) w, (float) h);
             lens.setFloatUniform("cornerRadii",
                     shaderRadii4[0], shaderRadii4[1], shaderRadii4[2], shaderRadii4[3]);
@@ -1312,12 +1428,11 @@ final class LiquidGlassEngine {
             lens.setFloatUniform("dispersion", params.dispersion);
             // Full-width docked panels (left+right docked) must keep background columns aligned 1:1
             // instead of magnifying outward from the horizontal center.
-            lens.setFloatUniform("faceMagnify", (params.dockLeft && params.dockRight) ? 0.0f : 1.0f);
+            lens.setFloatUniform("faceMagnify",
+                    params.clearGlass || params.docked ? 0.0f : 1.0f);
             lens.setFloatUniform("darkMode", params.darkMode);
             lens.setFloatUniform("tintAlpha", params.tintAlpha);
-            boolean external = params == LiquidGlassParams.EXTERNAL_PANEL_LIGHT
-                    || params == LiquidGlassParams.EXTERNAL_PANEL_DARK;
-            lens.setFloatUniform("externalSheet", external ? 1f : 0f);
+            lens.setFloatUniform("clearGlass", params.clearGlass ? 1f : 0f);
             lens.setFloatUniform("pointerLocal", pointerLocalX, pointerLocalY);
             lens.setFloatUniform("hasPointer", hasPointer ? 1.0f : 0.0f);
 

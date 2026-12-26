@@ -29,7 +29,7 @@ Full gesture diagrams and user documentation are available in the [Chinese User 
 - **Split-screen & background pair preservation**: Run two apps side-by-side with a hover-only divider (drag to resize, click to swap, long-press for minimize/maximize/close without killing processes). Opening another app keeps the current pair in the background for one-click restore; dragging the combined pair icon up dissolves the pair without closing apps, and dragging down closes both.
 - **Auto mouse forwarding & phone black-out**: When a mouse is attached, launching an app forwards the cursor to the external display and dims the phone screen to black; tap the phone to wake it back up.
 - **Auto intermediate buffering for large displays**: Above 2.5 MP (e.g. 2560×1440), BoxScreen automatically enables intermediate buffering to reduce duplicate frames on the external screen (portrait buffering requires Android 16+).
-- **App management & theming**: Search, favorites, optional system apps, compatible icon packs, adaptive phone layout, dark/light themes, built-in update checker, and release notes viewer.
+- **App management & theming**: Search, favorites, optional system apps, compatible icon packs, adaptive phone layout, built-in update checker, and release notes viewer. Choose Smartisan, Frosted Glass, or Clear Glass for the home screen, settings, external status bar, quick panel, and screenshot previews. Light and dark modes are independent of the theme.
 
 ## How BoxScreen Differs
 
