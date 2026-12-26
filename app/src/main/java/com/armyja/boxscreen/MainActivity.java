@@ -5235,12 +5235,6 @@ public final class MainActivity extends Activity {
 
                 float itemSize = panelDp(STATUS_ITEM_SIZE_DP);
                 float pitch = panelDp(STATUS_ITEM_PITCH_DP);
-                int pillTopColor = t.glass
-                        ? LiquidGlassEngine.LiquidGlassParams.lerpColor(0xa4ffffff, 0x2effffff, t.darkFactor)
-                        : t.cardBg;
-                int pillBotColor = t.glass
-                        ? LiquidGlassEngine.LiquidGlassParams.lerpColor(0x7cf0f5fc, 0x1affffff, t.darkFactor)
-                        : (t.isDark ? 0xff2d3035 : 0xfff5f6f8);
                 for (int i = 0; i < layout.apps.size(); i++) {
                     RecentVirtualTask task = layout.apps.get(i);
                     float pillLeft = layout.appsLeft + i * pitch;
@@ -5248,11 +5242,11 @@ public final class MainActivity extends Activity {
                     float pillRight = pillLeft + itemSize;
                     float pillBottom = pillTop + itemSize;
                     if (t.glass) {
-                        drawGlassControlRect(canvas, t, pillLeft, pillTop, pillRight, pillBottom, panelDp(9),
-                                pillTopColor, pillBotColor, task.isSplitPair() ? t.accentBlue : t.cardBorder);
+                        panelRect.set(pillLeft, pillTop, pillRight, pillBottom);
+                        drawSheetMark(canvas, t, panelRect, panelDp(9), task.isSplitPair(), false);
                     } else {
                         drawSmartisanRect(canvas, pillLeft, pillTop, pillRight, pillBottom, panelDp(8),
-                                pillTopColor, pillBotColor,
+                                t.cardBg, t.isDark ? 0xff2d3035 : 0xfff5f6f8,
                                 task.isSplitPair() ? t.accentBlue : t.cardBorder, t.cardShadow);
                     }
                     float iconLeft = pillLeft + panelDp(2);
@@ -5275,11 +5269,9 @@ public final class MainActivity extends Activity {
                 float closeCenterY = barHeight / 2f;
                 boolean pressClose = panelPointerDown && panelPressedControl == PANEL_CLOSE_APP;
                 if (t.glass) {
-                    drawGlassControlRect(canvas, t, closeCenterX - closeR, closeCenterY - closeR,
-                            closeCenterX + closeR, closeCenterY + closeR, closeR,
-                            pressClose ? t.softRedPressedTop : t.softRedTop,
-                            pressClose ? t.softRedPressedBottom : t.softRedBottom,
-                            t.softRedBorder);
+                    panelRect.set(closeCenterX - closeR, closeCenterY - closeR,
+                            closeCenterX + closeR, closeCenterY + closeR);
+                    drawSheetMark(canvas, t, panelRect, closeR, false, pressClose);
                 } else {
                     drawSmartisanRect(canvas, closeCenterX - closeR, closeCenterY - closeR,
                             closeCenterX + closeR, closeCenterY + closeR, closeR,
@@ -5291,7 +5283,7 @@ public final class MainActivity extends Activity {
                 panelPaint.setStyle(Paint.Style.STROKE);
                 panelPaint.setStrokeCap(Paint.Cap.ROUND);
                 panelPaint.setStrokeWidth(Math.max(1.5f, panelDp(1.7f)));
-                panelPaint.setColor(t.glass && !t.isDark ? 0xffa72a25 : t.softRedText);
+                panelPaint.setColor(t.glass ? (t.isDark ? 0xffffdcda : 0xff740f18) : t.softRedText);
                 canvas.drawLine(closeCenterX - arm, closeCenterY - arm,
                         closeCenterX + arm, closeCenterY + arm, panelPaint);
                 canvas.drawLine(closeCenterX + arm, closeCenterY - arm,
@@ -5330,16 +5322,21 @@ public final class MainActivity extends Activity {
             }
 
             // DPI label + badge + slider + Edit/Reset buttons
-            panelTextPaint.setColor(t.textSecondary);
+            panelTextPaint.setColor(t.glass ? t.textPrimary : t.textSecondary);
             panelTextPaint.setTextSize(panelDp(12.5f));
             panelTextPaint.setTextAlign(Paint.Align.LEFT);
             applyGlassTextHalo(t.glass, t.darkFactor);
             canvas.drawText("DPI", layout.dpiLabelX, layout.dpiRowCenterY + panelDp(4.5f), panelTextPaint);
             panelTextPaint.clearShadowLayer();
 
-            drawPanelCard(canvas, t, layout.dpiBadgeRect, panelDp(7),
-                    t.accentBlueSoftBg, t.accentBlueSoftBg, t.accentBlueSoftBorder, 0);
-            panelTextPaint.setColor(t.accentBlueText);
+            if (t.glass) {
+                drawSheetMark(canvas, t, layout.dpiBadgeRect, panelDp(7), true, false);
+            } else {
+                RectF badge = layout.dpiBadgeRect;
+                drawSmartisanRect(canvas, badge.left, badge.top, badge.right, badge.bottom,
+                        panelDp(7), t.accentBlueSoftBg, t.accentBlueSoftBg, t.accentBlueSoftBorder, 0);
+            }
+            panelTextPaint.setColor(panelAccentInk(t));
             panelTextPaint.setTextSize(panelDp(11.5f));
             panelTextPaint.setTextAlign(Paint.Align.CENTER);
             canvas.drawText(String.valueOf(densityDpi), layout.dpiBadgeRect.centerX(),
@@ -5387,24 +5384,64 @@ public final class MainActivity extends Activity {
                     panelDp(1), panelDp(1), panelPaint);
         }
 
-        private void drawPanelCard(Canvas canvas, SmartisanPalette t, RectF rect, float radius,
-                int topColor, int botColor, int borderColor, int shadowColor) {
+        // Only the parent sheet samples the screen. Mark the controls directly on
+        // that surface, with a stronger outline for hover and a flat wash on press.
+        private void drawSheetMark(Canvas canvas, SmartisanPalette t, RectF rect, float radius,
+                boolean active, boolean pressed) {
+            boolean hover = pointerVisible && forwarding && rect.contains(pointerX, pointerY);
+            int wash = active ? (t.isDark ? 0x66205292 : 0x62b5deff)
+                    : (t.isDark ? 0x16030c17 : 0x16ffffff);
+            if (pressed) {
+                wash = active ? (t.isDark ? 0xb01c4987 : 0xb0a5d3ff)
+                        : (t.isDark ? 0x78030c17 : 0x78ffffff);
+            }
+            int line = active ? (t.isDark ? 0xb791caff : 0x98316fbb)
+                    : (t.isDark ? 0x40ffffff : 0x30112c48);
+            if (hover || pressed) line = t.isDark ? 0xe6d6eeff : 0xd41d5592;
+
+            panelPaint.setShader(null);
+            panelPaint.setStyle(Paint.Style.FILL);
+            panelPaint.setColor(wash);
+            canvas.drawRoundRect(rect, radius, radius, panelPaint);
+            panelPaint.setStyle(Paint.Style.STROKE);
+            panelPaint.setStrokeWidth(Math.max(1f, panelDp(hover || pressed ? 1.25f : 0.65f)));
+            panelPaint.setColor(line);
+            canvas.drawRoundRect(rect, radius, radius, panelPaint);
+            panelPaint.setStyle(Paint.Style.FILL);
+        }
+
+        private int panelAccentInk(SmartisanPalette t) {
+            return t.glass ? (t.isDark ? 0xffe1f3ff : 0xff002a69) : t.accentBlueText;
+        }
+
+        private int panelSecondaryInk(SmartisanPalette t, int flatColor) {
+            return t.glass ? (t.isDark ? 0xffecf2fb : 0xff202839) : flatColor;
+        }
+
+        private void drawPanelItem(Canvas canvas, SmartisanPalette t, RectF rect, float radius,
+                boolean pressed) {
             if (t.glass) {
-                drawGlassControlRect(canvas, t, rect.left, rect.top, rect.right, rect.bottom,
-                        radius, topColor, botColor, borderColor);
+                drawSheetMark(canvas, t, rect, radius, false, pressed);
             } else {
-                drawSmartisanRect(canvas, rect.left, rect.top, rect.right, rect.bottom,
-                        radius, topColor, botColor, borderColor, shadowColor);
+                drawSmartisanRect(canvas, rect.left, rect.top, rect.right, rect.bottom, radius,
+                        pressed ? t.btnPressedTop : (t.isDark ? t.cardBg : 0xfffafafb),
+                        pressed ? t.btnPressedBottom : (t.isDark ? 0xff2f3237 : 0xfff4f5f7),
+                        t.cardBorder, t.cardShadow);
             }
         }
 
         private void drawPanelPillButton(Canvas canvas, SmartisanPalette t, RectF rect,
                 String label, boolean active, boolean pressed) {
-            int topC = active ? t.accentBlueSoftBg : (pressed ? t.btnPressedTop : t.btnTop);
-            int botC = active ? t.accentBlueSoftBg : (pressed ? t.btnPressedBottom : t.btnBottom);
-            int borderC = active ? t.accentBlueSoftBorder : (pressed ? t.btnPressedBorder : t.btnBorder);
-            drawPanelCard(canvas, t, rect, panelDp(8), topC, botC, borderC, t.btnShadow);
-            panelTextPaint.setColor(active ? t.accentBlueText : t.textPrimary);
+            if (t.glass) {
+                drawSheetMark(canvas, t, rect, panelDp(8), active, pressed);
+            } else {
+                drawSmartisanRect(canvas, rect.left, rect.top, rect.right, rect.bottom, panelDp(8),
+                        active ? t.accentBlueSoftBg : (pressed ? t.btnPressedTop : t.btnTop),
+                        active ? t.accentBlueSoftBg : (pressed ? t.btnPressedBottom : t.btnBottom),
+                        active ? t.accentBlueSoftBorder : (pressed ? t.btnPressedBorder : t.btnBorder),
+                        t.btnShadow);
+            }
+            panelTextPaint.setColor(active ? panelAccentInk(t) : t.textPrimary);
             panelTextPaint.setTextSize(panelDp(11.5f));
             panelTextPaint.setTextAlign(Paint.Align.CENTER);
             canvas.drawText(label, rect.centerX(), rect.centerY() + panelDp(4f), panelTextPaint);
@@ -5431,7 +5468,7 @@ public final class MainActivity extends Activity {
             }
 
             if (layout.notifications.isEmpty()) {
-                panelTextPaint.setColor(t.textMuted);
+                panelTextPaint.setColor(panelSecondaryInk(t, t.textMuted));
                 panelTextPaint.setTextSize(panelDp(12));
                 panelTextPaint.setTextAlign(Paint.Align.CENTER);
                 String emptyMsg = granted ? "暂无通知" : "点击右上角「授权读取」即可查看与清除通知";
@@ -5448,13 +5485,7 @@ public final class MainActivity extends Activity {
                 if (card.bottom < layout.notifListArea.top || card.top > layout.notifListArea.bottom) continue;
                 BoxScreenNotificationService.NotificationItem item = layout.notifications.get(i);
                 boolean pressed = panelPointerDown && panelPressedControl == PANEL_NOTIF_BASE + i;
-                int topC = pressed ? t.btnPressedTop
-                        : (t.glass ? LiquidGlassEngine.LiquidGlassParams.lerpColor(0xa8ffffff, 0x26ffffff, t.darkFactor)
-                                : (t.isDark ? t.cardBg : 0xfffafafb));
-                int botC = pressed ? t.btnPressedBottom
-                        : (t.glass ? LiquidGlassEngine.LiquidGlassParams.lerpColor(0x80f0f5fc, 0x16ffffff, t.darkFactor)
-                                : (t.isDark ? 0xff2f3237 : 0xfff4f5f7));
-                drawPanelCard(canvas, t, card, panelDp(10), topC, botC, t.cardBorder, t.cardShadow);
+                drawPanelItem(canvas, t, card, panelDp(10), pressed);
 
                 Drawable icon = cachedNotifIcon(item.packageName);
                 float iLeft = card.left + panelDp(10);
@@ -5469,7 +5500,7 @@ public final class MainActivity extends Activity {
                 float rightPad = item.clearable ? panelDp(32) : panelDp(10);
                 float maxTextW = Math.max(panelDp(40), card.right - rightPad - textLeft);
 
-                panelTextPaint.setColor(t.textMuted);
+                panelTextPaint.setColor(panelSecondaryInk(t, t.textMuted));
                 panelTextPaint.setTextSize(panelDp(10.5f));
                 panelTextPaint.setTextAlign(Paint.Align.LEFT);
                 String meta = item.appName + " · " + formatNotifTime(item.postTime);
@@ -5482,7 +5513,7 @@ public final class MainActivity extends Activity {
                         textLeft, card.top + panelDp(34), panelTextPaint);
 
                 if (!item.text.isEmpty()) {
-                    panelTextPaint.setColor(t.textSecondary);
+                    panelTextPaint.setColor(panelSecondaryInk(t, t.textSecondary));
                     panelTextPaint.setTextSize(panelDp(11f));
                     canvas.drawText(TextUtils.ellipsize(item.text, panelTextPaint, maxTextW, TextUtils.TruncateAt.END).toString(),
                             textLeft, card.top + panelDp(51), panelTextPaint);
@@ -5491,7 +5522,7 @@ public final class MainActivity extends Activity {
                 if (item.clearable) {
                     RectF closeRect = layout.notifCloseRects.get(i);
                     boolean pressClose = panelPointerDown && panelPressedControl == PANEL_NOTIF_CLEAR_BASE + i;
-                    panelTextPaint.setColor(pressClose ? t.softRedText : t.textMuted);
+                    panelTextPaint.setColor(pressClose ? t.softRedText : panelSecondaryInk(t, t.textMuted));
                     panelTextPaint.setTextSize(panelDp(14f));
                     panelTextPaint.setTextAlign(Paint.Align.CENTER);
                     canvas.drawText("×", closeRect.centerX(), closeRect.centerY() + panelDp(4.5f), panelTextPaint);
@@ -5583,22 +5614,17 @@ public final class MainActivity extends Activity {
             float iconSize = panelDp(18);
             boolean enabled = quickTileManager != null && quickTileManager.isEnabled(spec.id);
             boolean active = quickPanelEditMode ? enabled : isQuickTileActive(spec.id);
-            int topC;
-            int botC;
-            int borderC;
-            int fgColor;
-            if (active) {
-                topC = pressed ? t.btnPressedTop : t.accentBlueSoftBg;
-                botC = pressed ? t.btnPressedBottom : t.accentBlueSoftBg;
-                borderC = t.accentBlueSoftBorder;
-                fgColor = t.accentBlueText;
+            int fgColor = active ? panelAccentInk(t)
+                    : (quickPanelEditMode ? panelSecondaryInk(t, t.textSecondary) : t.textPrimary);
+            if (t.glass) {
+                drawSheetMark(canvas, t, rect, radius, active, pressed);
             } else {
-                topC = pressed ? t.btnPressedTop : t.btnTop;
-                botC = pressed ? t.btnPressedBottom : t.btnBottom;
-                borderC = pressed ? t.btnPressedBorder : t.btnBorder;
-                fgColor = quickPanelEditMode ? t.textSecondary : t.textPrimary;
+                drawSmartisanRect(canvas, rect.left, rect.top, rect.right, rect.bottom, radius,
+                        pressed ? t.btnPressedTop : (active ? t.accentBlueSoftBg : t.btnTop),
+                        pressed ? t.btnPressedBottom : (active ? t.accentBlueSoftBg : t.btnBottom),
+                        active ? t.accentBlueSoftBorder : (pressed ? t.btnPressedBorder : t.btnBorder),
+                        t.btnShadow);
             }
-            drawPanelCard(canvas, t, rect, radius, topC, botC, borderC, t.btnShadow);
 
             int iconRes = spec.iconRes;
             String labelText = quickPanelEditMode && !enabled ? "+ " + spec.label : spec.label;
@@ -5642,14 +5668,7 @@ public final class MainActivity extends Activity {
                 RectF rect = layout.appRects.get(i);
                 if (rect.bottom < layout.appsArea.top || rect.top > layout.appsArea.bottom) continue;
                 boolean pressedTile = panelPointerDown && panelPressedControl == PANEL_APP_BASE + i;
-                int tileTopColor = pressedTile ? t.btnPressedTop
-                        : (t.glass ? LiquidGlassEngine.LiquidGlassParams.lerpColor(0xa8ffffff, 0x2affffff, t.darkFactor)
-                                : (t.isDark ? t.cardBg : 0xfffafafb));
-                int tileBotColor = pressedTile ? t.btnPressedBottom
-                        : (t.glass ? LiquidGlassEngine.LiquidGlassParams.lerpColor(0x80f0f5fc, 0x18ffffff, t.darkFactor)
-                                : (t.isDark ? 0xff2f3237 : 0xfff4f5f7));
-                drawPanelCard(canvas, t, rect, panelDp(t.glass ? 11 : 8),
-                        tileTopColor, tileBotColor, t.cardBorder, t.cardShadow);
+                drawPanelItem(canvas, t, rect, panelDp(t.glass ? 11 : 8), pressedTile);
 
                 ResolveInfo app = layout.apps.get(i);
                 float iLeft = rect.left + panelDp(10);

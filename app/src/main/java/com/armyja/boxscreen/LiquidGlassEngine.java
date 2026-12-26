@@ -115,18 +115,18 @@ final class LiquidGlassEngine {
                     | Math.round(ab * inv + bb * t);
         }
 
-        // One uniform tint for the external sheet. A wider blur softens fast video
-        // and scrolling text behind the controls without localized light/dark bands.
+        // The sheet owns the only backdrop. tintAlpha is the minimum tint on a
+        // favorable background. The non-optical fallback has a uniform, safer tint.
         private static final LiquidGlassParams EXTERNAL_PANEL_LIGHT = new LiquidGlassParams(
-                24f, 0.88f, 0.65f, 0.0f, 0.66f,
+                28f, 1.06f, 0.70f, 0.0f, 0.20f,
                 0x18000000,
-                0xcbf7fbff, 0xbeeaf1fa, 0xb8ffffff,
+                0xc6f2f7fd, 0xc6f2f7fd, 0xb8ffffff,
                 true, true, true);
 
         private static final LiquidGlassParams EXTERNAL_PANEL_DARK = new LiquidGlassParams(
-                24f, 0.88f, 0.65f, 1.0f, 0.70f,
+                28f, 1.06f, 0.70f, 1.0f, 0.29f,
                 0x32000000,
-                0xc8121822, 0xd40c1118, 0x55ffffff,
+                0xd010151d, 0xd010151d, 0x55ffffff,
                 true, true, true);
 
         static LiquidGlassParams externalPanel(boolean dark) {
@@ -402,9 +402,13 @@ final class LiquidGlassEngine {
             if (!drewOptical) {
                 fallbackRect.set(left, top, right, bottom);
                 fallbackPaint.setStyle(Paint.Style.FILL);
-                fallbackPaint.setColor(0xffffffff);
-                fallbackPaint.setShader(new LinearGradient(0f, top, 0f, bottom,
-                        params.fallbackTopColor, params.fallbackBottomColor, Shader.TileMode.CLAMP));
+                if (params.fallbackTopColor == params.fallbackBottomColor) {
+                    fallbackPaint.setColor(params.fallbackTopColor);
+                } else {
+                    fallbackPaint.setColor(0xffffffff);
+                    fallbackPaint.setShader(new LinearGradient(0f, top, 0f, bottom,
+                            params.fallbackTopColor, params.fallbackBottomColor, Shader.TileMode.CLAMP));
+                }
                 clipPath.reset();
                 clipPath.addRoundRect(fallbackRect, radii8, Path.Direction.CW);
                 canvas.drawPath(clipPath, fallbackPaint);
@@ -852,7 +856,7 @@ final class LiquidGlassEngine {
                 + "uniform float faceMagnify;\n"
                 + "uniform float darkMode;\n"
                 + "uniform float tintAlpha;\n"
-                + "uniform float uniformTint;\n"
+                + "uniform float externalSheet;\n"
                 + "uniform float2 pointerLocal;\n"
                 + "uniform float hasPointer;\n"
                 + "float radiusAt(float2 coord, float4 radii) {\n"
@@ -881,6 +885,12 @@ final class LiquidGlassEngine {
                 + "    if (k < 0.0) return I;\n"
                 + "    return eta * I - (eta * NdotI + sqrt(k)) * N;\n"
                 + "}\n"
+                // Apply the same continuous curve to every blurred sample. No
+                // screen coordinates, text masks, CPU readback or theme changes.
+                + "float sheetTint(float luma) {\n"
+                + "    float risk = mix(1.0 - luma, luma, darkMode);\n"
+                + "    return mix(tintAlpha, mix(0.58, 0.69, darkMode), clamp(risk, 0.0, 1.0));\n"
+                + "}\n"
                 + "half4 main(float2 coord) {\n"
                 + "    float2 halfSize = max(size * 0.5, float2(1.0));\n"
                 + "    float2 centeredCoord = (coord + offset) - halfSize;\n"
@@ -894,7 +904,7 @@ final class LiquidGlassEngine {
                 + "        half luma = dot(c, half3(0.2126, 0.7152, 0.0722));\n"
                 + "        c = mix(half3(luma), c, half(1.12));\n"
                 + "        half3 tint = mix(half3(0.97, 0.985, 1.0), half3(0.07, 0.10, 0.15), half(darkMode));\n"
-                + "        if (uniformTint > 0.5) return half4(mix(c, tint, half(tintAlpha)), 1.0);\n"
+                + "        if (externalSheet > 0.5) return half4(mix(c, tint, half(sheetTint(float(luma)))), 1.0);\n"
                 + "        float lightTint = mix(tintAlpha, min(tintAlpha + 0.44, 0.72), smoothstep(0.55, 0.08, float(luma)));\n"
                 + "        float darkTint = mix(min(tintAlpha, 0.30), max(tintAlpha, 0.60), smoothstep(0.38, 0.86, float(luma)));\n"
                 + "        float localTint = mix(lightTint, darkTint, clamp(darkMode, 0.0, 1.0));\n"
@@ -939,7 +949,7 @@ final class LiquidGlassEngine {
                 + "    float lightTint = mix(tintAlpha, min(tintAlpha + 0.44, 0.72), smoothstep(0.55, 0.08, float(luma)));\n"
                 + "    float darkTint = mix(min(tintAlpha, 0.30), max(tintAlpha, 0.60), smoothstep(0.38, 0.86, float(luma)));\n"
                 + "    float localTint = mix(lightTint, darkTint, clamp(darkMode, 0.0, 1.0));\n"
-                + "    c = mix(c, tint, half(uniformTint > 0.5 ? tintAlpha : localTint));\n"
+                + "    c = mix(c, tint, half(externalSheet > 0.5 ? sheetTint(float(luma)) : localTint));\n"
                 + "    float fresnel = 0.04 + 0.96 * pow(1.0 - normal.z, 5.0);\n"
                 + "    half3 env = content.eval(clamp(coord + n2 * 34.0 * scale, float2(0.5), maxUV)).rgb;\n"
                 + "    c = mix(c, env, half(fresnel * 0.14));\n"
@@ -955,7 +965,11 @@ final class LiquidGlassEngine {
                 + "    c += mix(half3(1.0), env, half(0.18)) * half(spec);\n"
                 + "    float caustic = exp(-pow((sd + 3.0 * scale) / (1.65 * scale), 2.0));\n"
                 + "    c += half3(caustic * opposite * 0.045);\n"
-                + "    if (uniformTint > 0.5) return half4(clamp(c, half3(0.0), half3(1.0)), 1.0);\n"
+                + "    if (externalSheet > 0.5) {\n"
+                + "        float glint = hasPointer * exp(-length(coord - pointerLocal) / (90.0 * scale));\n"
+                + "        c += half3(outline * (0.08 + 0.30 * glint) + 0.09 * glint * pow(edge, 4.0));\n"
+                + "        return half4(clamp(c, half3(0.0), half3(1.0)), 1.0);\n"
+                + "    }\n"
                 + "    float2 face = centeredCoord / halfSize;\n"
                 + "    float broadRefl = exp(-pow((face.x * 0.55 - face.y * 0.8 - light.x * 0.4) * 1.6, 2.0));\n"
                 + "    half3 ambient = content.eval(clamp(float2(viewSize.x * 0.25, viewSize.y * 0.25), float2(0.5), maxUV)).rgb;\n"
@@ -1299,7 +1313,7 @@ final class LiquidGlassEngine {
             lens.setFloatUniform("tintAlpha", params.tintAlpha);
             boolean external = params == LiquidGlassParams.EXTERNAL_PANEL_LIGHT
                     || params == LiquidGlassParams.EXTERNAL_PANEL_DARK;
-            lens.setFloatUniform("uniformTint", external ? 1f : 0f);
+            lens.setFloatUniform("externalSheet", external ? 1f : 0f);
             lens.setFloatUniform("pointerLocal", pointerLocalX, pointerLocalY);
             lens.setFloatUniform("hasPointer", hasPointer ? 1.0f : 0.0f);
 
