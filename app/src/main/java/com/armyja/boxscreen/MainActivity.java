@@ -2677,10 +2677,14 @@ public final class MainActivity extends Activity {
             if (!LiquidGlassEngine.isOpticalSupported() || !isQuickGlassEnabled()
                     || (!statusBarVisible && !quickPanelVisible && !glassBackdropPrewarming)
                     || captureBlockedDisplay || getWidth() <= 0 || getHeight() <= 0) {
-                buffered.setBackdropCaptureSize(0, 0);
+                buffered.setBackdropCaptureSize(0, 0, false);
                 return;
             }
-            buffered.setBackdropCaptureSize(getWidth(), desiredBackdropCaptureHeight());
+            buffered.setBackdropCaptureSize(getWidth(), desiredBackdropCaptureHeight(), needsPanelLuma());
+        }
+
+        private boolean needsPanelLuma() {
+            return quickPanelVisible && theme != null && theme.glass && !theme.isDark;
         }
 
         private void beginGlassBackdropPrewarm() {
@@ -2745,7 +2749,7 @@ public final class MainActivity extends Activity {
             activeBackdropFrame = frame;
             glassBackdropBitmap = frame.bitmap;
             glassBackdropRect.set(0f, 0f, frame.captureWidth, frame.captureHeight);
-            if (frame.hasLuma) {
+            if (needsPanelLuma() && frame.hasLuma) {
                 applyGlassBackdropLuminance(frame.effectiveLuma, frame.captureHeight);
             }
             handler.removeCallbacks(flushRetiringBackdropFrames);
@@ -2780,7 +2784,7 @@ public final class MainActivity extends Activity {
             initialGlassWaitStartAt = 0L;
             initialGlassWaitExpired = false;
             if (outputSurface instanceof BufferedOutputView buffered) {
-                buffered.setBackdropCaptureSize(0, 0);
+                buffered.setBackdropCaptureSize(0, 0, false);
             }
             glassBackdropBitmap = null;
             if (activeBackdropFrame != null) {
@@ -2846,9 +2850,6 @@ public final class MainActivity extends Activity {
                 adaptiveDarkAnimating = false;
                 lastAdaptiveSwitchCommittedAt = 0L;
                 glassBackdropLumaReady = true;
-                initialGlassWaitStartAt = 0L;
-                initialGlassWaitExpired = false;
-                handler.removeCallbacks(forceInitialGlassReveal);
                 return;
             }
 
@@ -2962,6 +2963,7 @@ public final class MainActivity extends Activity {
             if (!force && now - lastGlassBackdropCaptureAt < BACKDROP_COPY_MIN_INTERVAL_MS) return;
             int captureW = getWidth();
             int captureH = desiredBackdropCaptureHeight();
+            boolean samplePanel = needsPanelLuma();
             int dstW = Math.max(64, captureW / 3);
             int dstH = Math.max(16, captureH / 3);
             Bitmap dst = obtainReusableCopyBitmap(dstW, dstH);
@@ -2984,7 +2986,9 @@ public final class MainActivity extends Activity {
                         }
                         glassBackdropBitmap = dst;
                         glassBackdropRect.set(fullBounds);
-                        updateGlassBackdropLuminance(dst, captureH);
+                        if (samplePanel && needsPanelLuma()) {
+                            updateGlassBackdropLuminance(dst, captureH);
+                        }
                         if (statusBarVisible || quickPanelVisible) {
                             invalidate();
                         }
@@ -5381,31 +5385,41 @@ public final class MainActivity extends Activity {
 
         private void drawQuickUi(Canvas canvas) {
             SmartisanPalette base = theme != null ? theme : SmartisanPalette.of(false);
-            if (base.glass && !base.isDark && !captureBlockedDisplay
-                    && (!glassBackdropLumaReady || glassBackdropBitmap == null)
-                    && !initialGlassWaitExpired) {
+            boolean showPanel = quickPanelVisible;
+            boolean waiting = base.glass && LiquidGlassEngine.isOpticalSupported() && !captureBlockedDisplay
+                    && (glassBackdropBitmap == null || (needsPanelLuma() && !glassBackdropLumaReady));
+            if (waiting && !initialGlassWaitExpired) {
                 if (initialGlassWaitStartAt == 0L) {
                     initialGlassWaitStartAt = android.os.SystemClock.uptimeMillis();
                     handler.removeCallbacks(forceInitialGlassReveal);
                     handler.postDelayed(forceInitialGlassReveal, INITIAL_GLASS_WAIT_MAX_MS);
                 }
                 scheduleGlassBackdropRefresh(true);
-                return;
+                // Keep a visible bar on screen while the taller panel's first sample arrives.
+                if (glassBackdropBitmap == null || !statusBarVisible) return;
+                showPanel = false;
+            } else if (!waiting && initialGlassWaitStartAt != 0L) {
+                handler.removeCallbacks(forceInitialGlassReveal);
+                initialGlassWaitStartAt = 0L;
+                initialGlassWaitExpired = false;
             }
-            SmartisanPalette t = activePanelTheme();
-            if (adaptiveDarkAnimating) {
+            SmartisanPalette t = showPanel ? activePanelTheme() : base;
+            if (showPanel && adaptiveDarkAnimating) {
                 postInvalidateOnAnimation();
             }
             float width = getWidth();
             float barHeight = statusBarHeight();
             float oneDp = Math.max(1f, panelDp(1));
+            if (base.glass) {
+                panelGlassNode.setStatusBar(statusBarVisible ? barHeight : 0f, base.isDark);
+            }
 
             if (t.glass && (glassBackdropBitmap == null
                     || glassBackdropRect.height() + 1f < desiredBackdropCaptureHeight())) {
                 scheduleGlassBackdropRefresh(true);
             }
 
-            if (quickPanelVisible) {
+            if (showPanel) {
                 QuickPanelLayout layout = new QuickPanelLayout();
                 float bottom = barHeight + layout.panelHeight;
                 drawPanelElevationShadow(canvas, width, bottom, t, true);
@@ -5434,7 +5448,8 @@ public final class MainActivity extends Activity {
             }
 
             if (statusBarVisible) {
-                if (!quickPanelVisible) {
+                t = base;
+                if (!showPanel) {
                     drawPanelElevationShadow(canvas, width, barHeight, t, false);
                     if (t.glass) {
                         panelGlassNode.draw(
@@ -5473,9 +5488,8 @@ public final class MainActivity extends Activity {
                 if (layout.powerIconCenterX >= 0f) {
                     boolean charging = batteryStatus == BatteryManager.BATTERY_STATUS_CHARGING;
                     int iconRes = charging ? R.drawable.ic_status_charging : R.drawable.ic_status_plugged;
-                    int iconTint = charging
-                            ? LiquidGlassEngine.LiquidGlassParams.lerpColor(0xff1f9d55, 0xff4ade80, t.darkFactor)
-                            : t.textSecondary;
+                    int chargingGreen = t.glass ? 0xff0b532c : 0xff1f9d55;
+                    int iconTint = charging ? (t.isDark ? 0xff4ade80 : chargingGreen) : t.textSecondary;
                     drawPanelVectorIcon(canvas, iconRes, layout.powerIconCenterX, infoCenter,
                             panelDp(POWER_ICON_WIDTH_DP), panelDp(POWER_ICON_HEIGHT_DP), iconTint);
                 }
@@ -5548,7 +5562,7 @@ public final class MainActivity extends Activity {
                 panelPaint.setStyle(Paint.Style.STROKE);
                 panelPaint.setStrokeCap(Paint.Cap.ROUND);
                 panelPaint.setStrokeWidth(Math.max(1.5f, panelDp(1.7f)));
-                panelPaint.setColor(t.softRedText);
+                panelPaint.setColor(t.glass && !t.isDark ? 0xffa72a25 : t.softRedText);
                 canvas.drawLine(closeCenterX - arm, closeCenterY - arm,
                         closeCenterX + arm, closeCenterY + arm, panelPaint);
                 canvas.drawLine(closeCenterX + arm, closeCenterY - arm,

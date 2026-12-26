@@ -100,6 +100,7 @@ final class BufferedOutputView extends SurfaceView {
 
     private volatile int backdropCaptureWidth;
     private volatile int backdropCaptureHeight;
+    private volatile boolean sampleBackdropLuma;
     private ImageReader backdropReader;
     private int backdropDstWidth;
     private int backdropDstHeight;
@@ -153,10 +154,12 @@ final class BufferedOutputView extends SurfaceView {
         this.backdropListener = listener;
     }
 
-    void setBackdropCaptureSize(int captureWidth, int captureHeight) {
+    void setBackdropCaptureSize(int captureWidth, int captureHeight, boolean sampleLuma) {
         int clampedW = Math.max(0, captureWidth);
         int clampedH = Math.max(0, captureHeight);
-        if (clampedW == backdropCaptureWidth && clampedH == backdropCaptureHeight) return;
+        if (clampedW == backdropCaptureWidth && clampedH == backdropCaptureHeight
+                && sampleLuma == sampleBackdropLuma) return;
+        sampleBackdropLuma = sampleLuma;
         backdropCaptureWidth = clampedW;
         backdropCaptureHeight = clampedH;
         if (clampedW <= 0 || clampedH <= 0) {
@@ -322,7 +325,8 @@ final class BufferedOutputView extends SurfaceView {
         float luma = 0f;
         boolean hasLuma = false;
         long now = SystemClock.uptimeMillis();
-        if (forceLuma || now - lastLumaSampleAt >= LUMA_SAMPLE_INTERVAL_MS) {
+        // The collapsed bar protects its controls in the shader, without GPU readback.
+        if (sampleBackdropLuma && (forceLuma || now - lastLumaSampleAt >= LUMA_SAMPLE_INTERVAL_MS)) {
             luma = holder.sampleStripLuminance(inputTexture, frac);
             hasLuma = luma >= 0f;
             if (hasLuma) lastLumaSampleAt = now;
@@ -347,7 +351,8 @@ final class BufferedOutputView extends SurfaceView {
                 return;
             }
             BackdropFrame stale = pendingBackdropFrame.get();
-            if (!hasLuma && stale != null && stale.hasLuma) {
+            if (!hasLuma && sampleBackdropLuma && stale != null && stale.hasLuma
+                    && stale.captureWidth == captureW && stale.captureHeight == captureH) {
                 luma = stale.effectiveLuma;
                 hasLuma = true;
             }
